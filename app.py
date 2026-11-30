@@ -215,7 +215,7 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS subscription_plans (name TEXT, amount REAL, days INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS business_news (id INTEGER PRIMARY KEY, category TEXT DEFAULT 'General', title TEXT DEFAULT '', body TEXT DEFAULT '', date TEXT DEFAULT '')")
-        try: conn.execute("ALTER TABLE business_news ADD COLUMN IF NOT EXISTS is_sponsored INTEGER DEFAULT 0")
+    try: conn.execute("ALTER TABLE business_news ADD COLUMN IF NOT EXISTS is_sponsored INTEGER DEFAULT 0")
     except: pass
     for col in ["must_change INTEGER DEFAULT 1","pwd_changed_at TEXT DEFAULT ''"]:
         try: conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
