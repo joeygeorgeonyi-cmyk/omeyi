@@ -1,4 +1,5 @@
-from flask import Flask, request, redirect, session
+
+    from flask import Flask, request, redirect, session
 import datetime, os, sqlite3, urllib.parse, hashlib, secrets
 from datetime import date, timedelta
 try:
@@ -466,6 +467,36 @@ def news_page():
     if 'role' not in session: return redirect("/")
     if session.get('role') not in ['owner','manager']: return blocked_msg("Only MD/CEO & Manager can see Business News.")
     conn=get_db()
+    # Add sponsored columns if not exist (safe to run every time)
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN is_sponsored INTEGER DEFAULT 0"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN sponsor_name TEXT DEFAULT ''"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN sponsor_phone_call TEXT DEFAULT ''"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN sponsor_phone_whatsapp TEXT DEFAULT ''"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN promo_code TEXT DEFAULT ''"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN price_text TEXT DEFAULT ''"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN ad_fee REAL DEFAULT 0"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN start_date TEXT DEFAULT ''"); conn.commit()
+    except: pass
+    try:
+        conn.execute("ALTER TABLE business_news ADD COLUMN end_date TEXT DEFAULT ''"); conn.commit()
+    except: pass
+    conn.execute("CREATE TABLE IF NOT EXISTS sponsor_analytics (id INTEGER PRIMARY KEY, news_id INTEGER, shop_id INTEGER, event_type TEXT, date TEXT DEFAULT '')"); conn.commit()
+
     shop_rec=None
     try: shop_rec=conn.execute("SELECT * FROM shops WHERE id=?",(session.get('shop_id'),)).fetchone()
     except: pass
@@ -474,16 +505,71 @@ def news_page():
         try: shop_type = str(dict(shop_rec).get('business_type','') or dict(shop_rec).get('type','') or "")
         except: shop_type=""
     rows=conn.execute("SELECT * FROM business_news ORDER BY id DESC").fetchall()
-    # Show General + matching category, if no business_type saved, show all
     html=""
     for r in rows:
         d=dict(r)
         cat=d.get('category','General')
         if shop_type and cat not in ['General', shop_type, 'All']:
             continue
-        html+=f"<div class='card'><b>📰 {d.get('title','')}</b><br><span class='muted'>{cat} | {d.get('date','')}</span><p>{d.get('body','')}</p></div>"
+        # Track VIEW - only once per shop per day for this news
+        if d.get('is_sponsored'):
+            try:
+                exists=conn.execute("SELECT id FROM sponsor_analytics WHERE news_id=? AND shop_id=? AND event_type='view' AND date=?",(d.get('id'), session.get('shop_id'), today_str())).fetchone()
+                if not exists:
+                    conn.execute("INSERT INTO sponsor_analytics (news_id, shop_id, event_type, date) VALUES (?,?,?,?)",(d.get('id'), session.get('shop_id'), 'view', today_str())); conn.commit()
+            except: pass
+
+        if d.get('is_sponsored'):
+            html+=f"""<div class='card' style='border:2px solid #f59e0b;background:#fffbeb'>
+            <span style='background:#f59e0b;color:white;padding:3px 8px;border-radius:10px;font-size:12px'><b>SPONSORED • Supplier Ad</b></span><br><br>
+            <b>📰 {d.get('title','')}</b><br><span class='muted'>{cat} | {d.get('date','')}</span>
+            <p>{d.get('body','')}</p>
+            <p><b>Price: {d.get('price_text','')}</b></p>
+            <p>Mention code <b>{d.get('promo_code','')}</b> to get <b>2% discount + FREE delivery if you are in CBD, Abuja.</b></p>
+            <a href='/news/click/{d.get('id')}/call'><button class='orange'>Call: {d.get('sponsor_phone_call','')}</button></a>
+            <a href='/news/click/{d.get('id')}/whatsapp'><button>WhatsApp: {d.get('sponsor_phone_whatsapp','')}</button></a>
+            <br><small>Paid promotion by {d.get('sponsor_name','')}</small></div>"""
+        else:
+            html+=f"<div class='card'><b>📰 {d.get('title','')}</b><br><span class='muted'>{cat} | {d.get('date','')}</span><p>{d.get('body','')}</p></div>"
     if not html: html="<div class='card'><p>No business news yet. Check back tomorrow.</p></div>"
     return STYLE+top("Business News","News for your shop type")+f"<div class='wrap'>{html}<a href='/shop'><button>⬅️ Back to Dashboard</button></a></div>"+end()
+
+@app.route("/news/click/<int:nid>/<kind>")
+def news_click(nid, kind):
+    if 'role' not in session: return redirect("/")
+    conn=get_db()
+    try:
+        conn.execute("INSERT INTO sponsor_analytics (news_id, shop_id, event_type, date) VALUES (?,?,?,?)",(nid, session.get('shop_id'), 'call_click' if kind=='call' else 'whatsapp_click', today_str())); conn.commit()
+        r=conn.execute("SELECT * FROM business_news WHERE id=?",(nid,)).fetchone()
+        d=dict(r) if r else {}
+        if kind=='call':
+            return redirect(f"tel:{d.get('sponsor_phone_call','')}")
+        else:
+            phone="".join([c for c in str(d.get('sponsor_phone_whatsapp','')) if c.isdigit()])
+            if phone.startswith("0"): phone="234"+phone[1:]
+            msg=f"Hello, I saw {d.get('title','')} on Omeyi. Code: {d.get('promo_code','')}"
+            return redirect(f"https://wa.me/{phone}?text={urllib.parse.quote(msg)}")
+    except: pass
+    return redirect("/news")
+
+@app.route("/superadmin-sponsors")
+def superadmin_sponsors():
+    if session.get('role')!='superadmin': return blocked_msg("Only Super Admin.")
+    conn=get_db()
+    rows=conn.execute("SELECT * FROM business_news WHERE is_sponsored=1 ORDER BY id DESC").fetchall()
+    html=""
+    for r in rows:
+        d=dict(r)
+        nid=d.get('id')
+        views=conn.execute("SELECT COUNT(*) as c FROM sponsor_analytics WHERE news_id=? AND event_type='view'",(nid,)).fetchone()
+        calls=conn.execute("SELECT COUNT(*) as c FROM sponsor_analytics WHERE news_id=? AND event_type='call_click'",(nid,)).fetchone()
+        was=conn.execute("SELECT COUNT(*) as c FROM sponsor_analytics WHERE news_id=? AND event_type='whatsapp_click'",(nid,)).fetchone()
+        v=dict(views).get('c',0) if views else 0
+        c=dict(calls).get('c',0) if calls else 0
+        w=dict(was).get('c',0) if was else 0
+        html+=f"<div class='card'><b>{d.get('sponsor_name','')} - {d.get('title','')}</b><br>Views: <b>{v}</b> | Call Clicks: <b>{c}</b> | WhatsApp Clicks: <b>{w}</b> | Total Leads: <b>{c+w}</b><br><span class='muted'>Ad Fee: ₦{d.get('ad_fee',0)} | {d.get('start_date','')} to {d.get('end_date','')}</span></div>"
+    if not html: html="<div class='card'><p>No sponsored ads yet.</p></div>"
+    return STYLE+top("Sponsor Report","Views + Clicks")+f"<div class='wrap'>{html}<a href='/superadmin'><button>Back</button></a></div>"+end()
 
 @app.route("/superadmin-news", methods=["GET","POST"])
 def superadmin_news():
@@ -491,13 +577,30 @@ def superadmin_news():
     conn=get_db()
     conn.execute("CREATE TABLE IF NOT EXISTS business_news (id INTEGER PRIMARY KEY, category TEXT DEFAULT 'General', title TEXT DEFAULT '', body TEXT DEFAULT '', date TEXT DEFAULT '')"); conn.commit()
     if request.method=="POST":
-        conn.execute("INSERT INTO business_news (category, title, body, date) VALUES (?,?,?,?)",(request.form.get('category','General'), request.form.get('title',''), request.form.get('body',''), today_str())); conn.commit(); return redirect("/superadmin-news")
+        # In POST:
+        conn.execute("INSERT INTO business_news (category, title, body, date, is_sponsored, sponsor_name, sponsor_phone_call, sponsor_phone_whatsapp, promo_code, price_text, ad_fee, start_date, end_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    (request.form.get('category','General'), request.form.get('title',''), request.form.get('body',''), today_str(),
+    1 if request.form.get('is_sponsored')=='yes' else 0,
+    request.form.get('sponsor_name',''), request.form.get('sponsor_phone_call',''), request.form.get('sponsor_phone_whatsapp',''),
+    request.form.get('promo_code',''), request.form.get('price_text',''), float(request.form.get('ad_fee') or 0),
+    request.form.get('start_date',''), request.form.get('end_date',''))); conn.commit(); return redirect("/superadmin-news")
+    
     rows=conn.execute("SELECT * FROM business_news ORDER BY id DESC").fetchall()
     items="".join([f"<div class='card'><b>{dict(r).get('title','')}</b><br><span class='muted'>{dict(r).get('category','')} | {dict(r).get('date','')}</span><p>{dict(r).get('body','')}</p></div>" for r in rows])
     return STYLE+top("Manage News","Post news for shops")+f"""<div class='wrap'><div class='card'><form method='POST'>
     <label>Category</label><select name='category'><option>General</option><option>Pharmacy</option><option>Supermarket</option><option>Spare Parts</option><option>Beer Parlour</option><option>Garden</option><option>Boutique</option><option>Beauty Shop</option></select>
     <label>Title</label><input name='title' required>
     <label>News Body</label><textarea name='body' required></textarea>
+    <label>Is this Sponsored? <select name='is_sponsored'><option value='no'>No - Normal News</option><option value='yes'>Yes - Sponsored Ad</option></select></label>
+    <label>Sponsor Name</label><input name='sponsor_name' placeholder='e.g. Ezimma Medicals'>
+    <label>Call Number</label><input name='sponsor_phone_call' placeholder='e.g. 0123401373'>
+    <label>WhatsApp Number</label><input name='sponsor_phone_whatsapp' placeholder='e.g. 07072838883'>
+    <label>Promo Code</label><input name='promo_code' placeholder='e.g. OMEYI-EZIMMA'>
+    <label>Price Text</label><input name='price_text' placeholder='e.g. ₦5,000 per carton'>
+    <label>Ad Fee (₦)</label><input name='ad_fee' type='number' value='5000'>
+    <label>Start Date</label><input name='start_date' type='date' value='2026-12-03'>
+    <label>End Date</label><input name='end_date' type='date' value='2026-12-09'>
+
     <button>Post News</button></form></div>{items}<a href='/superadmin'><button>Back</button></a></div>"""+end()
 
 
