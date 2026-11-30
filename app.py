@@ -213,6 +213,7 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS shop_settings (shop_id INTEGER PRIMARY KEY, md_phone TEXT DEFAULT '', manager_phone TEXT DEFAULT '')")
     conn.execute("CREATE TABLE IF NOT EXISTS subscription_plans (name TEXT, amount REAL, days INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS business_news (id INTEGER PRIMARY KEY, category TEXT DEFAULT 'General', title TEXT DEFAULT '', body TEXT DEFAULT '', date TEXT DEFAULT '')")
     for col in ["must_change INTEGER DEFAULT 1","pwd_changed_at TEXT DEFAULT ''"]:
         try: conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
         except: pass
@@ -304,7 +305,7 @@ def login():
     try: shops=conn.execute("SELECT * FROM shops WHERE is_active=1 ORDER BY name").fetchall()
     except: shops=[]
     opts="".join([f"<option value='{s['id']}'>{s['name']}</option>" for s in shops])
-    return STYLE+top("login","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:160px;border-radius:12px;border:6px solid #fff'><p><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card'><b>New Shop?</b> <a href='/subscription'>View Subscription Plans</a><br><span class='muted'>Call: 08037372296</span></div><div class='card'><b>Marketer Demo?</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div><div class='card'><a href='/superadmin-forgot-password'>Super Admin Forgot Password?</a></div>"""+end()
+    return STYLE+top("login","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:160px;border-radius:12px;border:6px solid #fff'><p><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card'><b>New Shop?</b> <a href='/subscription'>View Subscription Plans</a><br><br><b>Enquiry / Partnership:</b><br><span>Call: 08138886829, 09064839542, 09071719533</span><br><span>WhatsApp: 08138886829</span><br><span>Email: clientsupport.omeyi@gmail.com</span></div><div class='card'><b>Marketer Demo?</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div><div class='card'><a href='/superadmin-forgot-password'>Super Admin Forgot Password?</a></div>"""+end()
 
 @app.route("/superadmin-forgot-password", methods=["GET","POST"])
 def superadmin_forgot_password():
@@ -460,6 +461,46 @@ def delete_shop(sid):
     except: pass
     return redirect("/superadmin")
 
+@app.route("/news")
+def news_page():
+    if 'role' not in session: return redirect("/")
+    if session.get('role') not in ['owner','manager']: return blocked_msg("Only MD/CEO & Manager can see Business News.")
+    conn=get_db()
+    shop_rec=None
+    try: shop_rec=conn.execute("SELECT * FROM shops WHERE id=?",(session.get('shop_id'),)).fetchone()
+    except: pass
+    shop_type = ""
+    if shop_rec:
+        try: shop_type = str(dict(shop_rec).get('business_type','') or dict(shop_rec).get('type','') or "")
+        except: shop_type=""
+    rows=conn.execute("SELECT * FROM business_news ORDER BY id DESC").fetchall()
+    # Show General + matching category, if no business_type saved, show all
+    html=""
+    for r in rows:
+        d=dict(r)
+        cat=d.get('category','General')
+        if shop_type and cat not in ['General', shop_type, 'All']:
+            continue
+        html+=f"<div class='card'><b>📰 {d.get('title','')}</b><br><span class='muted'>{cat} | {d.get('date','')}</span><p>{d.get('body','')}</p></div>"
+    if not html: html="<div class='card'><p>No business news yet. Check back tomorrow.</p></div>"
+    return STYLE+top("Business News","News for your shop type")+f"<div class='wrap'>{html}<a href='/shop'><button>⬅️ Back to Dashboard</button></a></div>"+end()
+
+@app.route("/superadmin-news", methods=["GET","POST"])
+def superadmin_news():
+    if session.get('role')!='superadmin': return blocked_msg("Only Super Admin.")
+    conn=get_db()
+    conn.execute("CREATE TABLE IF NOT EXISTS business_news (id INTEGER PRIMARY KEY, category TEXT DEFAULT 'General', title TEXT DEFAULT '', body TEXT DEFAULT '', date TEXT DEFAULT '')"); conn.commit()
+    if request.method=="POST":
+        conn.execute("INSERT INTO business_news (category, title, body, date) VALUES (?,?,?,?)",(request.form.get('category','General'), request.form.get('title',''), request.form.get('body',''), today_str())); conn.commit(); return redirect("/superadmin-news")
+    rows=conn.execute("SELECT * FROM business_news ORDER BY id DESC").fetchall()
+    items="".join([f"<div class='card'><b>{dict(r).get('title','')}</b><br><span class='muted'>{dict(r).get('category','')} | {dict(r).get('date','')}</span><p>{dict(r).get('body','')}</p></div>" for r in rows])
+    return STYLE+top("Manage News","Post news for shops")+f"""<div class='wrap'><div class='card'><form method='POST'>
+    <label>Category</label><select name='category'><option>General</option><option>Pharmacy</option><option>Supermarket</option><option>Spare Parts</option><option>Beer Parlour</option><option>Garden</option><option>Boutique</option><option>Beauty Shop</option></select>
+    <label>Title</label><input name='title' required>
+    <label>News Body</label><textarea name='body' required></textarea>
+    <button>Post News</button></form></div>{items}<a href='/superadmin'><button>Back</button></a></div>"""+end()
+
+
 
 @app.route("/shop")
 def shop():
@@ -602,6 +643,9 @@ def shop():
         if role=='owner':
             html += f"""<tr><th>Opening Stock Value (Cost)</th><td>{fmt(opening_cost)}</td></tr><tr><th>Opening Stock Value (Selling)</th><td>{fmt(opening_sell)}</td></tr><tr><th>Closing Stock Value (Cost)</th><td>{fmt(closing_cost)}</td></tr><tr><th>Closing Stock Value (Selling)</th><td>{fmt(closing_sell)}</td></tr>"""
         html += f"""<tr><th>Total Stock Value (Cost)</th><td>{fmt(stock_val_cost)}</td></tr><tr><th>Total Stock Value (Selling)</th><td>{fmt(stock_val_sell)}</td></tr><tr><th>Total Sales Value</th><td>{fmt(sales_total)}</td></tr><tr><th>Total Purchases Value</th><td>{fmt(purch_total)}</td></tr><tr><th>Gross Profit Value</th><td>{fmt(gross_profit)}</td></tr><tr><th>Total Profit / Loss Value (Gross - Losses - Expenses)</th><td><b>{fmt(profit_loss)}</b></td></tr></table><br><div class="grid2"><a href="/subscription"><button class="orange">💳 Subscription</button></a><a href="/shop-settings"><button class="blue">⚙️ WhatsApp Settings</button></a></div>{'<a href="/print-transactions"><button style="margin-top:10px">🖨️ Print Transactions</button></a>' if role in ['owner','manager'] else ''}</div>"""
+        # NEWS FEED LINK
+        html += "<div class='card' style='border:2px solid #f59e0b'><b>📰 Business News For Your Shop</b><p class='muted'>Breaking news for your type of business - prices, NAFDAC, suppliers</p><a href='/news'><button class='orange'>View Business News</button></a></div>"
+
     if role=='owner':
         # FIXED: Pie Chart 1 = QUANTITY (qty), not money
         total_perf=sum(x["qty"] for x in perf_list) or 1; colors=["#0b3d91","#0ea5e9","#16a34a","#f59e0b","#dc2626"]; segs=[]; start=0
