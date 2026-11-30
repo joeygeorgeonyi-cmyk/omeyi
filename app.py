@@ -217,6 +217,14 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS business_news (id INTEGER PRIMARY KEY, category TEXT DEFAULT 'General', title TEXT DEFAULT '', body TEXT DEFAULT '', date TEXT DEFAULT '')")
     try: conn.execute("ALTER TABLE business_news ADD COLUMN IF NOT EXISTS is_sponsored INTEGER DEFAULT 0")
     except: pass
+    try: conn.execute("ALTER TABLE business_news ADD COLUMN IF NOT EXISTS sponsor_name TEXT DEFAULT ''")
+    except: pass
+    try: conn.execute("ALTER TABLE business_news ADD COLUMN IF NOT EXISTS sponsor_logo TEXT DEFAULT ''")
+    except: pass
+    try: conn.execute("ALTER TABLE business_news ADD COLUMN IF NOT EXISTS sponsor_url TEXT DEFAULT ''")
+    except: pass
+    try: conn.execute("ALTER TABLE business_news ADD COLUMN IF NOT EXISTS sponsor_link TEXT DEFAULT ''")
+    except: pass   
     for col in ["must_change INTEGER DEFAULT 1","pwd_changed_at TEXT DEFAULT ''"]:
         try: conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
         except: pass
