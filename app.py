@@ -215,7 +215,7 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS subscription_plans (name TEXT, amount REAL, days INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS business_news (id INTEGER PRIMARY KEY, category TEXT DEFAULT 'General', title TEXT DEFAULT '', body TEXT DEFAULT '', date TEXT DEFAULT '')")
-    for col in ["is_sponsored INTEGER DEFAULT 0","sponsor_name TEXT DEFAULT ''","sponsor_logo TEXT DEFAULT ''","sponsor_url TEXT DEFAULT ''","sponsor_link TEXT DEFAULT ''","sponsor_phone TEXT DEFAULT ''","sponsor_photo TEXT DEFAULT ''","sponsor_image TEXT DEFAULT ''","sponsor_website TEXT DEFAULT ''","sponsor_email TEXT DEFAULT ''","sponsor_address TEXT DEFAULT ''","sponsor_description TEXT DEFAULT ''","sponsor_tagline TEXT DEFAULT ''","sponsor_contact TEXT DEFAULT ''"]:
+    for col in ["is_sponsored INTEGER DEFAULT 0","sponsor_name TEXT DEFAULT ''","sponsor_logo TEXT DEFAULT ''","sponsor_url TEXT DEFAULT ''","sponsor_link TEXT DEFAULT ''","sponsor_phone TEXT DEFAULT ''","sponsor_photo TEXT DEFAULT ''","sponsor_image TEXT DEFAULT ''","sponsor_website TEXT DEFAULT ''","sponsor_email TEXT DEFAULT ''","sponsor_address TEXT DEFAULT ''","sponsor_description TEXT DEFAULT ''","sponsor_tagline TEXT DEFAULT ''","sponsor_contact TEXT DEFAULT ''","sponsor_phone_call TEXT DEFAULT ''","sponsor_phone_whatsapp TEXT DEFAULT ''","promo_code TEXT DEFAULT ''","price_text TEXT DEFAULT ''","ad_fee REAL DEFAULT 0","start_date TEXT DEFAULT ''","end_date TEXT DEFAULT ''"]:
         try:
             conn.execute(f"ALTER TABLE business_news ADD COLUMN IF NOT EXISTS {col}")
             conn.commit()
