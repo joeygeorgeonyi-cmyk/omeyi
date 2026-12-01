@@ -577,6 +577,13 @@ def superadmin_sponsors():
     if not html: html="<div class='card'><p>No sponsored ads yet.</p></div>"
     return STYLE+top("Sponsor Report","Views + Clicks")+f"<div class='wrap'>{html}<a href='/superadmin'><button>Back</button></a></div>"+end()
 
+@app.route("/delete-news/<int:nid>")
+def delete_news(nid):
+    conn=get_db()
+    conn.execute("DELETE FROM business_news WHERE id=?",(nid,))
+    conn.commit()
+    return redirect("/superadmin-news")
+
 @app.route("/superadmin-news", methods=["GET","POST"])
 def superadmin_news():
     if session.get('role')!='superadmin': return blocked_msg("Only Super Admin.")
@@ -592,7 +599,7 @@ def superadmin_news():
     request.form.get('start_date',''), request.form.get('end_date',''))); conn.commit(); return redirect("/superadmin-news")
     
     rows=conn.execute("SELECT * FROM business_news ORDER BY id DESC").fetchall()
-    items="".join([f"<div class='card'><b>{dict(r).get('title','')}</b><br><span class='muted'>{dict(r).get('category','')} | {dict(r).get('date','')}</span><p>{dict(r).get('body','')}</p></div>" for r in rows])
+    items="".join([f"<div class='card'><b>{dict(r).get('title','')}</b><br><span class='muted'>{dict(r).get('category','')} | {dict(r).get('date','')}</span><p>{dict(r).get('body','')}</p><a href='/delete-news/{dict(r).get('id')}'>Delete</a></div>" for r in rows]
     return STYLE+top("Manage News","Post news for shops")+f"""<div class='wrap'><div class='card'><form method='POST'>
     <label>Category</label><select name='category'><option>General</option><option>Pharmacy</option><option>Supermarket</option><option>Spare Parts</option><option>Beer Parlour</option><option>Garden</option><option>Boutique</option><option>Beauty Shop</option></select>
     <label>Title</label><input name='title' required>
