@@ -599,7 +599,7 @@ def superadmin_news():
     request.form.get('start_date',''), request.form.get('end_date',''))); conn.commit(); return redirect("/superadmin-news")
     
     rows=conn.execute("SELECT * FROM business_news ORDER BY id DESC").fetchall()
-    items="".join([f"<div class='card'><b>{dict(r).get('title','')}</b><br><span class='muted'>{dict(r).get('category','')} | {dict(r).get('date','')}</span><p>{dict(r).get('body','')}</p><a href='/delete-news/{dict(r).get('id')}'>Delete</a></div>" for r in rows]
+    items="".join([f"<div class='card'><b>{dict(r).get('title','')}</b><br><span class='muted'>{dict(r).get('category','')} | {dict(r).get('date','')}</span><p>{dict(r).get('body','')}</p><a href='/delete-news/{dict(r).get('id')}'>Delete</a></div>" for r in rows])
     return STYLE+top("Manage News","Post news for shops")+f"""<div class='wrap'><div class='card'><form method='POST'>
     <label>Category</label><select name='category'><option>General</option><option>Pharmacy</option><option>Supermarket</option><option>Spare Parts</option><option>Beer Parlour</option><option>Garden</option><option>Boutique</option><option>Beauty Shop</option></select>
     <label>Title</label><input name='title' required>
