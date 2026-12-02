@@ -215,6 +215,8 @@ def init_db():
     conn.execute("CREATE TABLE IF NOT EXISTS subscription_plans (name TEXT, amount REAL, days INTEGER)")
     conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS business_news (id INTEGER PRIMARY KEY, category TEXT DEFAULT 'General', title TEXT DEFAULT '', body TEXT DEFAULT '', date TEXT DEFAULT '')")
+    conn.execute("CREATE TABLE IF NOT EXISTS edit_history (id INTEGER PRIMARY KEY, shop_id INTEGER, entry_type TEXT, entry_id INTEGER, old_value TEXT, new_value TEXT, edited_by TEXT, edited_by_role TEXT, reason TEXT, date TEXT DEFAULT '')")
+    conn.execute("CREATE TABLE IF NOT EXISTS edit_requests (id INTEGER PRIMARY KEY, shop_id INTEGER, entry_type TEXT, entry_id INTEGER, field_name TEXT, old_value TEXT, requested_value TEXT, reason TEXT, status TEXT DEFAULT 'Pending', created_by TEXT, created_by_role TEXT, date TEXT DEFAULT '', owner_feedback TEXT DEFAULT '')")
     for col in ["is_sponsored INTEGER DEFAULT 0","sponsor_name TEXT DEFAULT ''","sponsor_logo TEXT DEFAULT ''","sponsor_url TEXT DEFAULT ''","sponsor_link TEXT DEFAULT ''","sponsor_phone TEXT DEFAULT ''","sponsor_photo TEXT DEFAULT ''","sponsor_image TEXT DEFAULT ''","sponsor_website TEXT DEFAULT ''","sponsor_email TEXT DEFAULT ''","sponsor_address TEXT DEFAULT ''","sponsor_description TEXT DEFAULT ''","sponsor_tagline TEXT DEFAULT ''","sponsor_contact TEXT DEFAULT ''","sponsor_phone_call TEXT DEFAULT ''","sponsor_phone_whatsapp TEXT DEFAULT ''","promo_code TEXT DEFAULT ''","price_text TEXT DEFAULT ''","ad_fee REAL DEFAULT 0","start_date TEXT DEFAULT ''","end_date TEXT DEFAULT ''"]:
         try:
             conn.execute(f"ALTER TABLE business_news ADD COLUMN IF NOT EXISTS {col}")
@@ -874,7 +876,8 @@ def shop():
             if role=='owner' and s['status']=='Submitted': md_form=f"""<form method="post" action="/md_submission_remark/{s['id']}" style="margin-top:8px"><label>MD Remark — Approve / Validate</label><textarea name="remark" required></textarea><button class="small green">Save MD Remark & Approve</button></form>"""
             html+=f"<div class='row-card'><div><b>{s['period']} — {s['period_label']} - {s['status']}</b><br><span class='muted'>{s['summary']} • {s['date']}</span><br><b>Manager Remark:</b> {s['manager_remark']}<br>{('<b>MD Remark:</b> '+s['owner_remark']) if s['owner_remark'] else ''}{md_form}</div></div>"
         html+="</div>"
-    return html+logout_bar()+end()
+    return html+logout_bar()+ "<div class='card' style='display:flex;gap:10px'><a href='/correct' style='flex:1'><button class='orange' style='width:100%'>✏️ Request Correction / Edit Entry</button></a><a href='/edit-history' style='flex:1'><button class='blue' style='width:100%'>📝 Edit History</button></a></div>" +end()
+
 
 
 @app.route("/add_user", methods=["POST"])
@@ -1316,6 +1319,222 @@ def confirm_subscription_payment(pid):
     conn.execute("UPDATE subscription_payments SET status='Confirmed' WHERE id=?",(pid,))
     conn.commit()
     return redirect("/subscription-payments")
+
+
+    # ================= OMEYI EDIT FIX - Audit Trail =================
+# Salesperson = Request only | Admin/Manager = Edit with reason | Owner = Edit + Approve
+
+EDITABLE = {
+    'sales': {'table':'sales', 'fields':['item','qty','price'], 'label':'Sale'},
+    'purchases': {'table':'purchases', 'fields':['item','qty','cost_price','selling_price','expiry_date'], 'label':'Purchase'},
+    'debtors': {'table':'debtors', 'fields':['name','amount','phone','item'], 'label':'Debtor'},
+    'creditors': {'table':'creditors', 'fields':['name','amount','phone','item'], 'label':'Creditor'},
+    'expenses': {'table':'expenses', 'fields':['item','amount','note'], 'label':'Expense'},
+    'losses': {'table':'losses', 'fields':['item','amount','note'], 'label':'Loss'},
+    'requests': {'table':'requests', 'fields':['title','amount','note','items'], 'label':'Request'},
+    'submissions': {'table':'submissions', 'fields':['summary','manager_remark'], 'label':'Report / Submission'},
+
+}
+
+def ensure_edit_tables():
+    conn = get_db()
+    conn.execute("CREATE TABLE IF NOT EXISTS edit_history (id INTEGER PRIMARY KEY, shop_id INTEGER, entry_type TEXT, entry_id INTEGER, old_value TEXT, new_value TEXT, edited_by TEXT, edited_by_role TEXT, reason TEXT, date TEXT DEFAULT '')")
+    conn.execute("CREATE TABLE IF NOT EXISTS edit_requests (id INTEGER PRIMARY KEY, shop_id INTEGER, entry_type TEXT, entry_id INTEGER, field_name TEXT, old_value TEXT, requested_value TEXT, reason TEXT, status TEXT DEFAULT 'Pending', created_by TEXT, created_by_role TEXT, date TEXT DEFAULT '', owner_feedback TEXT DEFAULT '')")
+    conn.commit()
+
+def log_edit(conn, shop_id, entry_type, entry_id, old_dict, new_dict, reason):
+    conn.execute("INSERT INTO edit_history (shop_id, entry_type, entry_id, old_value, new_value, edited_by, edited_by_role, reason, date) VALUES (?,?,?,?,?,?,?,?,?)",
+        (shop_id, entry_type, entry_id, str(old_dict), str(new_dict), session.get('username'), session.get('role'), reason, today_str()))
+
+def can_direct_edit(role):
+    return role in ['owner','admin','manager']
+
+@app.route("/edit/<entry_type>/<int:eid>", methods=["GET","POST"])
+def edit_entry(entry_type, eid):
+    if 'role' not in session: return redirect("/")
+    ensure_edit_tables()
+    if entry_type not in EDITABLE: return "Invalid type <a href='/shop'>Go Back</a>"
+    cfg = EDITABLE[entry_type]
+    sid = session.get('shop_id'); role = session.get('role')
+    conn = get_db()
+    row = conn.execute(f"SELECT * FROM {cfg['table']} WHERE id=? AND shop_id=?", (eid, sid)).fetchone()
+    if not row: return "Not found <a href='/shop'>Go Back</a>"
+    old = dict(row)
+
+    # SALESPERSON: cannot edit directly - only request correction
+    if role == 'sales':
+        if entry_type not in ['sales','debtors']:
+            return blocked_msg("Salesperson can only request correction for Sales & Debtors.")
+        if request.method == "POST":
+            field = request.form.get("field_name")
+            new_val = request.form.get("new_value","").strip()
+            reason = request.form.get("reason","").strip()
+            if not field or not new_val or not reason:
+                return "Fill field, new value & reason <a href='/shop'>Go Back</a>"
+            conn.execute("INSERT INTO edit_requests (shop_id, entry_type, entry_id, field_name, old_value, requested_value, reason, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (sid, entry_type, eid, field, str(old.get(field,'')), new_val, reason, session.get('username'), role, today_str()))
+            conn.commit()
+            return STYLE+top("Correction Requested","")+f"<div class='card'><h3>✅ Request sent to Owner/Admin</h3><p>{cfg['label']} #{eid}: {field} {old.get(field,'')} → {new_val}</p><a href='/shop'>Go Back</a></div>"+end()
+        opts = "".join([f"<option value='{f}'>{f} (now: {old.get(f,'')})</option>" for f in cfg['fields']])
+        return STYLE+top("Request Correction","")+f"""<div class='card'><p><b>{cfg['label']} #{eid}</b> - You cannot edit directly. Request correction.</p>
+        <form method='post'><label>Field to correct</label><select name='field_name'>{opts}</select>
+        <label>Correct Value</label><input name='new_value' required>
+        <label>Why? (Reason)</label><input name='reason' placeholder='e.g. Wrong price entered' required>
+        <button class='orange'>Send Request</button></form></div>"""+end()
+
+    # ADMIN / MANAGER / OWNER: direct edit with reason + audit log
+    if not can_direct_edit(role):
+        return blocked_msg("You cannot edit this entry.")
+    if request.method == "POST":
+        reason = request.form.get("reason","").strip()
+        if not reason: return "Reason is required <a href='/shop'>Go Back</a>"
+        new = {}
+        updates = []
+        params = []
+        for f in cfg['fields']:
+            v = request.form.get(f)
+            if v is None: continue
+            # keep numbers as numbers
+            if f in ['qty','price','cost_price','selling_price','amount']:
+                try: v = float(v)
+                except: v = 0
+            new[f] = v
+            updates.append(f"{f}=?")
+            params.append(v)
+        # recalculate total for sales / purchases
+        if entry_type == 'sales' and 'qty' in new and 'price' in new:
+            new['total'] = float(new['qty'])*float(new['price'])
+            updates.append("total=?"); params.append(new['total'])
+        if entry_type == 'purchases' and 'qty' in new and 'cost_price' in new:
+            new['total'] = float(new['qty'])*float(new['cost_price'])
+            updates.append("total=?"); params.append(new['total'])
+        if not updates: return redirect("/shop")
+        params.extend([eid, sid])
+        conn.execute(f"UPDATE {cfg['table']} SET {', '.join(updates)} WHERE id=? AND shop_id=?", tuple(params))
+        log_edit(conn, sid, entry_type, eid, {k: old.get(k) for k in new}, new, reason)
+        conn.commit()
+        return STYLE+top("Edited","")+f"<div class='card'><h3>✅ {cfg['label']} corrected & logged</h3><p>Reason: {reason}</p><a href='/edit-history'>View Edit History</a> | <a href='/shop'>Go Back</a></div>"+end()
+
+    # GET - show edit form with old values
+    inputs = ""
+    for f in cfg['fields']:
+        inputs += f"<label>{f} (old: {old.get(f,'')})</label><input name='{f}' value='{old.get(f,'')}' required>"
+    return STYLE+top(f"Edit {cfg['label']} #{eid}","")+f"""<div class='card'><form method='post'>{inputs}
+    <label>Reason for edit - REQUIRED</label><input name='reason' placeholder='e.g. Wrong price entered' required>
+    <button class='green'>Save Correction</button></form>
+    <p class='muted'>This edit will be saved in Edit History. Nothing is deleted.</p></div>"""+end()
+
+@app.route("/edit-history")
+def edit_history():
+    if session.get('role') not in ['owner','manager','admin']: return blocked_msg("Only MD/CEO, Manager & Admin can see Edit History.")
+    ensure_edit_tables()
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM edit_history WHERE shop_id=? ORDER BY id DESC LIMIT 100", (session.get('shop_id'),)).fetchall()
+    reqs = conn.execute("SELECT * FROM edit_requests WHERE shop_id=? ORDER BY id DESC LIMIT 50", (session.get('shop_id'),)).fetchall()
+    h = ""
+    for r in rows:
+        h += f"<div class='row-card'><div><b>{r['entry_type']} #{r['entry_id']}</b><br><span class='muted'>By {r['edited_by']} ({r['edited_by_role']}) - {r['date']}<br>Reason: {r['reason']}<br>Old: {r['old_value']}<br>New: {r['new_value']}</span></div></div>"
+    q = ""
+    for r in reqs:
+        btn = ""
+        if session.get('role') == 'owner' and r['status'] == 'Pending':
+            btn = f"<form method='post' action='/approve-edit-request/{r['id']}' style='display:inline'><button class='small green'>Approve & Apply</button></form> <form method='post' action='/reject-edit-request/{r['id']}' style='display:inline'><button class='small red'>Reject</button></form>"
+        q += f"<div class='row-card'><div><b>{r['entry_type']} #{r['entry_id']} - {r['field_name']}</b><br><span class='muted'>From {r['created_by']} - {r['old_value']} → {r['requested_value']}<br>Reason: {r['reason']} | Status: {r['status']}</span></div><div>{btn}</div></div>"
+    return STYLE+top("Edit History & Requests","Audit Trail - Nothing is deleted")+f"<div class='section'>Correction Requests</div>{q or '<p class=muted>No requests</p>'}<div class='section'>Edit History</div>{h or '<p class=muted>No edits yet</p>'}<a href='/shop'>Go Back</a>"+end()
+
+@app.route("/approve-edit-request/<int:rid>", methods=["POST"])
+def approve_edit_request(rid):
+    if session.get('role') != 'owner': return blocked_msg("Only MD/CEO can approve.")
+    ensure_edit_tables()
+    conn = get_db(); sid = session.get('shop_id')
+    r = conn.execute("SELECT * FROM edit_requests WHERE id=? AND shop_id=?", (rid, sid)).fetchone()
+    if not r or r['status'] != 'Pending': return redirect("/edit-history")
+    cfg = EDITABLE.get(r['entry_type'])
+    if not cfg: return redirect("/edit-history")
+    row = conn.execute(f"SELECT * FROM {cfg['table']} WHERE id=? AND shop_id=?", (r['entry_id'], sid)).fetchone()
+    if row:
+        old = dict(row); f = r['field_name']; v = r['requested_value']
+        if f in ['qty','price','cost_price','selling_price','amount']:
+            try: v = float(v)
+            except: v = 0
+        conn.execute(f"UPDATE {cfg['table']} SET {f}=? WHERE id=? AND shop_id=?", (v, r['entry_id'], sid))
+        log_edit(conn, sid, r['entry_type'], r['entry_id'], {f: old.get(f)}, {f: v}, f"Approved request: {r['reason']}")
+    conn.execute("UPDATE edit_requests SET status='Approved' WHERE id=?", (rid,)); conn.commit()
+    return redirect("/edit-history")
+
+@app.route("/reject-edit-request/<int:rid>", methods=["POST"])
+def reject_edit_request(rid):
+    if session.get('role') != 'owner': return blocked_msg("Only MD/CEO can reject.")
+    conn = get_db()
+    conn.execute("UPDATE edit_requests SET status='Rejected' WHERE id=? AND shop_id=?", (rid, session.get('shop_id'))); conn.commit()
+    return redirect("/edit-history")
+# ================= END OMEYI EDIT FIX =================
+
+def html_page(body):
+    return STYLE+top("Correct An Entry", "Fix a mistake - nothing is deleted")+"<div style='padding:10px 18px'><a href='/shop'>← Back to Dashboard</a></div>"+body
+
+@app.route("/correct")
+def correct_page():
+    if 'role' not in session:
+        return redirect("/")
+    shop_id = session.get('shop_id')
+    role = session.get('role')
+
+    # --- NEW: which type is selected? ---
+    selected = request.args.get("type", "purchases")
+    if selected not in EDITABLE:
+        selected = "purchases"
+
+    # --- show ALL editable types, not just 2 ---
+    opts = ""
+    for k in EDITABLE.keys():
+        sel = "selected" if k == selected else ""
+        opts += f"<option value='{k}' {sel}>{k.title()}</option>"
+
+    cfg = EDITABLE[selected]
+
+    table = cfg["table"]
+
+    conn = get_db()
+    # Last 30 entries for THIS shop, newest first - ID is in front
+    rows = conn.execute(
+        f"SELECT * FROM {table} WHERE shop_id=? ORDER BY id DESC LIMIT 30",
+        (shop_id,)
+    ).fetchall()
+    conn.close()
+
+    # --- Build the list rows ---
+    list_html = ""
+    for r in rows:
+        # Show whatever name field this table has
+        name = r["item"] if "item" in r.keys() else r["name"] if "name" in r.keys() else r["title"] if "title" in r.keys() else r["summary"] if "summary" in r.keys() else ""
+        qty = r["qty"] if "qty" in r.keys() else r["amount"] if "amount" in r.keys() else ""
+        list_html += f"""
+        <tr>
+          <td><b>{r['id']}</b></td>
+          <td>{name}</td>
+          <td>{qty}</td>
+          <td><a href='/edit/{selected}/{r['id']}'>Edit</a></td>
+        </tr>
+        """
+
+    if not list_html:
+        list_html = "<tr><td colspan='4'>No entries yet for this type.</td></tr>"
+
+    return html_page(f"""
+    <h3>Correct An Entry</h3>
+    <div class='card'>
+      <form method='GET' action='/correct'>
+        <label>What do you want to correct?</label>
+        <select name='type' onchange='this.form.submit()'>{opts}</select>
+      </form>
+      <p style='font-size:13px;color:#666'>Pick a type above, then click Edit on the entry below. No need to type ID.</p>
+      <table border='1' cellpadding='6' style='width:100%;border-collapse:collapse'>
+        <tr><th>ID</th><th>Item / Name</th><th>Qty / Amount</th><th></th></tr>
+        {list_html}
+      </table>
+    </div>
+    """)
 
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
