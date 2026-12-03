@@ -8,6 +8,19 @@ app = Flask(__name__)
 @app.route('/logo.jpg')
 def logo():
     return send_file('IMG-20261203-WA4288.jpg', mimetype='image/jpeg')
+@app.after_request
+def inject_logo(response):
+    try:
+        if 'text/html' in (response.content_type or ''):
+            html = response.get_data(as_text=True)
+            if '/logo.jpg' not in html and '<body' in html:
+                logo = '<div style="text-align:center;background:#fff;padding:10px 0 0"><img src="/logo.jpg" style="height:70px;max-width:90%;object-fit:contain"></div>'
+                import re as _re
+                html = _re.sub(r'(<body[^>]*>)', r'\1' + logo, html, count=1)
+                response.set_data(html)
+    except Exception:
+        pass
+    return response
 
 def parse_date(s):
     try:
