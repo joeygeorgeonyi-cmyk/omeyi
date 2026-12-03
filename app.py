@@ -1,11 +1,13 @@
-
-from flask import Flask, request, redirect, session
+from flask import Flask, request, redirect, session, send_file
 import datetime, os, sqlite3, urllib.parse, hashlib, secrets
 from datetime import date, timedelta
 try:	
     import psycopg2, psycopg2.extras
 except: psycopg2 = None
 app = Flask(__name__)
+@app.route('/logo.jpg')
+def logo():
+    return send_file('IMG-20261203-WA4288.jpg', mimetype='image/jpeg')
 
 def parse_date(s):
     try:
