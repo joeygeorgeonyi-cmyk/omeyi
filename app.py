@@ -693,7 +693,7 @@ def shop():
         demo_btn=""
         try:
             if _sd and 'demo' in str(_sd.get('name','')).lower():
-            demo_btn="<div style='text-align:center;margin:10px 0'><a href='/reset_demo' onclick=\"return confirm('Reset ALL Demo Shop data? This cannot be undone.')\" style='background:#e11d48;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold'>Reset Demo</a></div>"
+                demo_btn="<div style='text-align:center;margin:10px 0'><a href='/reset_demo' onclick=\"return confirm('Reset ALL Demo Shop data? This cannot be undone.')\" style='background:#e11d48;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold'>Reset Demo</a></div>"
         except:
                pass
         banner=banner+demo_btn
