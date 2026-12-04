@@ -11,13 +11,12 @@ def logo():
 @app.after_request
 def inject_logo(response):
     try:
-        if 'text/html' in (response.content_type or ''):
-            html = response.get_data(as_text=True)
-            if '/logo.jpg' not in html and '<body' in html:
-                logo = '<div style="text-align:center;background:#fff;padding:10px 0 0"><img src="/logo.jpg" style="height:70px;max-width:90%;object-fit:contain"></div>'
-                import re as _re
-                html = _re.sub(r'(<body[^>]*>)', r'\1' + logo, html, count=1)
-                response.set_data(html)
+        h = response.get_data(as_text=True)
+        c = response.content_type or ''
+        ok = ('text/html' in c) and ('/logo.jpg' not in h)
+        logo = '<div style="text-align:center;background:#fff;padding:10px 0 0"><img src="/logo.jpg" style="height:70px;max-width:90%;object-fit:contain"></div>'
+        h2 = h.replace('<body', logo + '<body', 1) if ('<body' in h) else (logo + h)
+        response.set_data(h2 if ok else h)
     except Exception:
         pass
     return response
