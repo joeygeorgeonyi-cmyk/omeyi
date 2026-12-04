@@ -14,8 +14,10 @@ def inject_logo(response):
         h = response.get_data(as_text=True)
         c = response.content_type or ''
         ok = ('text/html' in c) and ('/logo.jpg' not in h)
+        favicon_link = '<link rel="icon" href="/logo.jpg">'
         logo = '<div style="text-align:center;background:#fff;padding:10px 0 0"><img src="/logo.jpg" style="height:70px;max-width:90%;object-fit:contain"></div>'
-        h2 = h.replace('<body', logo + '<body', 1) if ('<body' in h) else (logo + h)
+        
+        h2 = h.replace('<body', favicon_link + logo + '<body', 1) if ('<body' in h) else (favicon_link + logo + h)        
         response.set_data(h2 if ok else h)
     except Exception:
         pass
