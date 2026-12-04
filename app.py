@@ -18,9 +18,8 @@ def inject_logo(response):
         c = response.content_type or ''
         ok = ('text/html' in c) and ('/logo.jpg' not in h)
         favicon_link = '<link rel="icon" href="/favicon.jpg">'
-        logo = '<div style="text-align:center;background:#fff;padding:10px 0 24px"><img src="/logo.jpg" style="height:70px;max-width:90%;object-fit:contain"><p style="color:#666;font-size:14px;margin:8px 0 0">Login to manage your shop\'s daily business</p></div>'
-        
-        h2 = h.replace('<body', favicon_link + logo + '<body', 1) if ('<body' in h) else (favicon_link + logo + h)        
+        # No extra logo here - top() already has the logo
+        h2 = h.replace('<body', favicon_link + '<body', 1) if ('<body' in h) else (favicon_link + h)
         response.set_data(h2 if ok else h)
     except Exception:
         pass
@@ -252,17 +251,17 @@ ensure_demo_shop()
 def blocked_msg(m="You are not allowed to post this."): return f"{m} <a href='/shop'>Go Back</a>"
 STYLE="""<style>*{box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;margin:0;background:#eaf0f7;color:#1e293b;padding-bottom:40px}.top{background:linear-gradient(135deg,#0b3d91,#0b5ed7 55%,#0ea5e9);color:#fff;padding:18px 16px;border-bottom:4px solid #f59e0b}.top a{color:#fde68a;font-weight:700}.omeyi{font-size:12px;color:#bfdbfe;margin:0;letter-spacing:3px;text-transform:uppercase;font-weight:800}h1{font-size:24px;margin:6px 0 2px}.sub{color:#dbeafe;font-size:13px;margin:0}.wrap{padding:0 12px 30px;max-width:960px;margin:auto}.card{background:#fff;padding:16px;border-radius:16px;margin-bottom:14px;box-shadow:0 4px 14px rgba(11,61,145,.10);border:1px solid #dbeafe}label{font-size:12px;font-weight:800;color:#0b3d91;text-transform:uppercase}input,select,textarea{padding:12px;margin:6px 0 11px;width:100%;border:1.5px solid #cbd5e1;border-radius:10px;font-size:14px;background:#f8fafc}button{padding:13px;background:#0b3d91;color:#fff;border:none;border-radius:11px;cursor:pointer;width:100%;font-weight:800;min-height:52px;font-size:16px;margin-top:16px}button.green{background:#16a34a}button.orange{background:#ea580c}button.blue{background:#0b5ed7}button.red{background:#dc2626}button.small{padding:8px 11px;width:auto;font-size:12px}table{width:100%;border-collapse:collapse}th{background:#0b3d91;color:#fff;padding:11px 8px;font-size:11px;text-align:left}td{padding:11px 8px;font-size:13px;border-bottom:1px solid #e2e8f0}.section{font-size:18px;font-weight:900;margin:20px 2px 10px;color:#0b3d91}.muted{font-size:12px;color:#64748b}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}.footer{text-align:center;color:#64748b;font-size:12px;padding:18px 0}.row-card{background:#fff;padding:13px;border-radius:12px;margin-bottom:9px;display:flex;justify-content:space-between;border-left:6px solid #0b5ed7}.meter{background:#e2e8f0;height:12px;border-radius:8px;overflow:hidden}.meter>div{background:linear-gradient(90deg,#0b3d91,#0ea5e9);height:12px}.logout{background:#dc2626!important}.pie{width:150px;height:150px;border-radius:50%;margin:auto}</style>"""
 FOOTER='<div class="footer">© Omeyi • All Rights Reserved • Powered by Omeyi Blue</div>'
-QR_IMG=f"https://api.qrserver.com/v1/create-qr-code/?size=180x180&data={APP_URL}"
+QR_IMG=f"https://api.qrserver.com/v1/create-qr-code/?size=72x72&data={APP_URL}"
 
 def top(t, s=""):
-    return f"""<div style='background:#1E6BFF; padding:18px 10px 14px 10px; border-radius:16px; text-align:center; margin-bottom:14px;'>
-        <div style='background:white; width:58px; height:58px; border-radius:50%; margin:0 auto; display:flex; align-items:center; justify-content:center; overflow:hidden;'>
-            <img src='https://res.cloudinary.com/dk1sckcpx/image/upload/v1764844054/omeyi-logo_wl9q4m.png' style='width:48px; height:48px; object-fit:contain;'>
+    return f"""<div style='background:#1E6BFF; padding:16px 10px 16px 10px; border-radius:16px; text-align:center; margin-bottom:14px;'>
+        <div style='background:white; width:62px; height:62px; border-radius:50%; margin:0 auto; display:flex; align-items:center; justify-content:center; overflow:hidden;'>
+            <img src='https://res.cloudinary.com/dk1sckcpx/image/upload/v1764844054/omeyi-logo_wl9q4m.png' style='width:52px; height:52px; object-fit:contain;'>
         </div>
         <div style='color:white; font-size:26px; font-weight:800; margin-top:6px;'>Omeyi</div>
         <div style='color:#D6E4FF; font-size:13px; margin-top:2px;'>{s if s else 'Your Shop, Simplified.'}</div>
-    </div>
-    <p style='text-align:center; font-size:15px; color:#333; margin-bottom:12px;'><b>{t}</b></p>"""
+        <div style='color:white; font-size:15px; font-weight:bold; margin-top:10px; border-top:1px solid rgba(255,255,255,0.3); padding-top:10px;'>{t}</div>
+    </div>"""
 
 def end(): return "</div>"+FOOTER
 def logout_bar(): return """<div class="card" style="display:flex;gap:10px"><a href="/change-password" style="flex:1"><button class="blue">🔑 Change Password</button></a><a href="/logout" style="flex:1"><button class="logout">🚪 LOGOUT</button></a></div>"""
@@ -346,7 +345,7 @@ def login():
     
     show_admin = request.args.get('admin') == '1'
     forgot_link = "<div style='text-align:center;margin-top:12px'><a href='/superadmin-forgot-password' style='font-size:13px;color:#0b3d91;font-weight:700'>Super Admin Forgot Password?</a></div>" if show_admin else "<div style='text-align:center;margin-top:12px'><a href='/superadmin-forgot-password' style='font-size:1px;color:transparent;text-decoration:none;opacity:0'>&nbsp;</a></div>"
-    return STYLE+top("login","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:160px;border-radius:12px;border:6px solid #fff'><p><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card' style='font-size:13px;color:#666'><b>New Shop?</b> <a href='/subscription' style='font-size:13px'>View Subscription Plans</a><br><br><span style='font-size:12px;color:#888'>Enquiry: 08138886829 | clientsupport.omeyi@gmail.com</span></div><div class='card' style='font-size:13px;color:#666'><details><summary style='cursor:pointer;font-weight:700;color:#0b3d91'>View Demo Login</summary><div style='margin-top:10px'>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div></details></div>{forgot_link}"""+end()
+    return STYLE+top("login","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:72px;border-radius:12px;border:6px solid #fff'><p><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card' style='font-size:13px;color:#666'><b>New Shop?</b> <a href='/subscription' style='font-size:13px'>View Subscription Plans</a><br><br><span style='font-size:12px;color:#888'>Enquiry: 08138886829 | clientsupport.omeyi@gmail.com</span></div><div class='card' style='font-size:13px;color:#666'><details><summary style='cursor:pointer;font-weight:700;color:#0b3d91'>View Demo Login</summary><div style='margin-top:10px'>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div></details></div>{forgot_link}"""+end()
 
 @app.route("/superadmin-forgot-password", methods=["GET","POST"])
 def superadmin_forgot_password():
@@ -1111,7 +1110,7 @@ def md_submission_remark(sid2):
 @app.route("/subscription")
 def subscription():
     if session.get('role')=='sales': return blocked_msg("Salesperson cannot view subscription.")
-    plans=get_plans(); html=STYLE+top("Subscription","Pay to continue using Omeyi")+f"""<div class="card" style="text-align:center"><img src="{QR_IMG}" style="width:160px;border-radius:12px;border:6px solid #fff"><p><b>Scan to open Omeyi</b><br><span class="muted">{APP_URL}</span></p></div>"""
+    plans=get_plans(); html=STYLE+top("Subscription","Pay to continue using Omeyi")+f"""<div class="card" style="text-align:center"><img src="{QR_IMG}" style="width:72px;border-radius:12px;border:6px solid #fff"><p><b>Scan to open Omeyi</b><br><span class="muted">{APP_URL}</span></p></div>"""
     for p in plans: html+=f"""<div class="card"><b>{p['name']} - {fmt(p['amount'])}</b> - {p['days']} days<br><span class="muted">{PRICE_NOTICE}</span><br><br>Pay to: <b>{PAYMENT_BANK} - {PAYMENT_ACCOUNT} - {PAYMENT_NAME}</b><br><a href="/subscription/pay?plan={p['name']}"><button class="green" style="margin-top:10px">I Have Paid For {p['name']}</button></a></div>"""
     html+=f"""<div class="card"><b>How to pay:</b><br>1. Transfer to {PAYMENT_BANK} <b>{PAYMENT_ACCOUNT}</b> ({PAYMENT_NAME})<br>2. Click I Have Paid<br>3. Super Admin will confirm it.</div><a href="/shop">Go Back</a>"""+end(); return html
 
