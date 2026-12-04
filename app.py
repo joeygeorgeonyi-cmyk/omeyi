@@ -8,13 +8,16 @@ app = Flask(__name__)
 @app.route('/logo.jpg')
 def logo():
     return send_file('IMG-20261203-WA4288.jpg', mimetype='image/jpeg')
+@app.route('/favicon.jpg')
+def favicon():
+    return send_file('IMG-20261204-WA7737.jpg', mimetype='image/jpeg')
 @app.after_request
 def inject_logo(response):
     try:
         h = response.get_data(as_text=True)
         c = response.content_type or ''
         ok = ('text/html' in c) and ('/logo.jpg' not in h)
-        favicon_link = '<link rel="icon" href="/logo.jpg">'
+        favicon_link = '<link rel="icon" href="/favicon.jpg">'
         logo = '<div style="text-align:center;background:#fff;padding:10px 0 0"><img src="/logo.jpg" style="height:70px;max-width:90%;object-fit:contain"></div>'
         
         h2 = h.replace('<body', favicon_link + logo + '<body', 1) if ('<body' in h) else (favicon_link + logo + h)        
