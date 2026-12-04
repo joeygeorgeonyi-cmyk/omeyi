@@ -248,7 +248,19 @@ def blocked_msg(m="You are not allowed to post this."): return f"{m} <a href='/s
 STYLE="""<style>*{box-sizing:border-box}body{font-family:'Segoe UI',Arial,sans-serif;margin:0;background:#eaf0f7;color:#1e293b;padding-bottom:40px}.top{background:linear-gradient(135deg,#0b3d91,#0b5ed7 55%,#0ea5e9);color:#fff;padding:18px 16px;border-bottom:4px solid #f59e0b}.top a{color:#fde68a;font-weight:700}.omeyi{font-size:12px;color:#bfdbfe;margin:0;letter-spacing:3px;text-transform:uppercase;font-weight:800}h1{font-size:24px;margin:6px 0 2px}.sub{color:#dbeafe;font-size:13px;margin:0}.wrap{padding:0 12px 30px;max-width:960px;margin:auto}.card{background:#fff;padding:16px;border-radius:16px;margin-bottom:14px;box-shadow:0 4px 14px rgba(11,61,145,.10);border:1px solid #dbeafe}label{font-size:12px;font-weight:800;color:#0b3d91;text-transform:uppercase}input,select,textarea{padding:12px;margin:6px 0 11px;width:100%;border:1.5px solid #cbd5e1;border-radius:10px;font-size:14px;background:#f8fafc}button{padding:13px;background:#0b3d91;color:#fff;border:none;border-radius:11px;cursor:pointer;width:100%;font-weight:800}button.green{background:#16a34a}button.orange{background:#ea580c}button.blue{background:#0b5ed7}button.red{background:#dc2626}button.small{padding:8px 11px;width:auto;font-size:12px}table{width:100%;border-collapse:collapse}th{background:#0b3d91;color:#fff;padding:11px 8px;font-size:11px;text-align:left}td{padding:11px 8px;font-size:13px;border-bottom:1px solid #e2e8f0}.section{font-size:18px;font-weight:900;margin:20px 2px 10px;color:#0b3d91}.muted{font-size:12px;color:#64748b}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}.footer{text-align:center;color:#64748b;font-size:12px;padding:18px 0}.row-card{background:#fff;padding:13px;border-radius:12px;margin-bottom:9px;display:flex;justify-content:space-between;border-left:6px solid #0b5ed7}.meter{background:#e2e8f0;height:12px;border-radius:8px;overflow:hidden}.meter>div{background:linear-gradient(90deg,#0b3d91,#0ea5e9);height:12px}.logout{background:#dc2626!important}.pie{width:150px;height:150px;border-radius:50%;margin:auto}</style>"""
 FOOTER='<div class="footer">© Omeyi • All Rights Reserved • Powered by Omeyi Blue</div>'
 QR_IMG=f"https://api.qrserver.com/v1/create-qr-code/?size=180x180&data={APP_URL}"
-def top(t,s=""): return f'<div class="top"><p class="omeyi">Omeyi</p><h1>{t}</h1><p class="sub">{s}</p></div><div class="wrap" style="margin-top:16px">'
+
+def top(t,s=""):
+    reset_btn=""
+    try:
+        if session.get('shop_id'):
+            c2=get_db()
+            r2=c2.execute("SELECT name FROM shops WHERE id=?", (session.get('shop_id'),)).fetchone()
+            if r2 and 'demo' in r2[0].lower():
+                reset_btn="<a href='/reset_demo' onclick=\"return confirm('Reset ALL Demo Shop data? This cannot be undone.')\" style='background:#e11d48;color:#fff;padding:8px 12px;border-radius:8px;text-decoration:none;margin-left:10px'>Reset Demo</a>"
+    except:
+        pass
+    return f'<div class="top"><p class="omeyi">Omeyi</p><h1>{t}</h1><p class="sub">{s}</p>{reset_btn}</div><div class="wrap" style="margin-top:16px">'
+
 def end(): return "</div>"+FOOTER
 def logout_bar(): return """<div class="card" style="display:flex;gap:10px"><a href="/change-password" style="flex:1"><button class="blue">🔑 Change Password</button></a><a href="/logout" style="flex:1"><button class="logout">🚪 LOGOUT</button></a></div>"""
 def needs_pwd_change(r):
@@ -349,6 +361,33 @@ def superadmin_forgot_password():
 
 @app.route("/logout")
 def logout(): session.clear(); return redirect("/")
+    
+@app.route("/reset_demo")
+def reset_demo():
+    if 'role' not in session:
+        return redirect("/")
+    conn = get_db()
+    try:
+        shop = conn.execute("SELECT * FROM shops WHERE id=?", (session.get('shop_id'),)).fetchone()
+        if not shop or 'demo' not in shop['name'].lower():
+            return "Only Demo Shop can be reset"
+        tables = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        for t in tables:
+            name = t[0]
+            if name in ('shops', 'sqlite_sequence'):
+                continue
+            cols = [c[1] for c in conn.execute(f"PRAGMA table_info({name})").fetchall()]
+            if 'shop_id' in cols:
+                conn.execute(f"DELETE FROM {name} WHERE shop_id=?", (shop['id'],))
+        conn.commit()
+    except Exception as e:
+        print("Reset error:", e)
+    finally:
+        try:
+            conn.close()
+        except:
+            pass
+    return redirect("/shop")    
 
 @app.route("/change-password", methods=["GET","POST"])
 def change_password():
