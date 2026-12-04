@@ -12,15 +12,13 @@ def logo():
 def favicon():
     return send_file('IMG-20261204-WA7737.jpg', mimetype='image/jpeg')
 @app.after_request
+
 def inject_logo(response):
     try:
         h = response.get_data(as_text=True)
-        c = response.content_type or ''
-        ok = ('text/html' in c) and ('/logo.jpg' not in h)
         favicon_link = '<link rel="icon" href="/favicon.jpg">'
-        # No extra logo here - top() already has the logo
         h2 = h.replace('<body', favicon_link + '<body', 1) if ('<body' in h) else (favicon_link + h)
-        response.set_data(h2 if ok else h)
+        response.set_data(h2)
     except Exception:
         pass
     return response
@@ -256,7 +254,7 @@ QR_IMG=f"https://api.qrserver.com/v1/create-qr-code/?size=72x72&data={APP_URL}"
 def top(t, s=""):
     return f"""<div style='background:#1E6BFF; padding:16px 10px 16px 10px; border-radius:16px; text-align:center; margin-bottom:14px;'>
         <div style='background:white; width:62px; height:62px; border-radius:50%; margin:0 auto; display:flex; align-items:center; justify-content:center; overflow:hidden;'>
-            <img src='https://res.cloudinary.com/dk1sckcpx/image/upload/v1764844054/omeyi-logo_wl9q4m.png' style='width:52px; height:52px; object-fit:contain;'>
+            <img src='/logo.jpg' style='width:52px; height:52px; object-fit:contain;'>
         </div>
         <div style='color:white; font-size:26px; font-weight:800; margin-top:6px;'>Omeyi</div>
         <div style='color:#D6E4FF; font-size:13px; margin-top:2px;'>{s if s else 'Your Shop, Simplified.'}</div>
@@ -345,7 +343,7 @@ def login():
     
     show_admin = request.args.get('admin') == '1'
     forgot_link = "<div style='text-align:center;margin-top:12px'><a href='/superadmin-forgot-password' style='font-size:13px;color:#0b3d91;font-weight:700'>Super Admin Forgot Password?</a></div>" if show_admin else "<div style='text-align:center;margin-top:12px'><a href='/superadmin-forgot-password' style='font-size:1px;color:transparent;text-decoration:none;opacity:0'>&nbsp;</a></div>"
-    return STYLE+top("login","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:72px;border-radius:12px;border:6px solid #fff'><p><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card' style='font-size:13px;color:#666'><b>New Shop?</b> <a href='/subscription' style='font-size:13px'>View Subscription Plans</a><br><br><span style='font-size:12px;color:#888'>Enquiry: 08138886829 | clientsupport.omeyi@gmail.com</span></div><div class='card' style='font-size:13px;color:#666'><details><summary style='cursor:pointer;font-weight:700;color:#0b3d91'>View Demo Login</summary><div style='margin-top:10px'>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div></details></div>{forgot_link}"""+end()
+    return STYLE+top("login to manage your shop's daily business","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:72px;border-radius:12px;border:6px solid #fff'><p><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card' style='font-size:13px;color:#666'><b>New Shop?</b> <a href='/subscription' style='font-size:13px'>View Subscription Plans</a><br><br><span style='font-size:12px;color:#888'>Enquiry: 08138886829 | clientsupport.omeyi@gmail.com</span></div><div class='card' style='font-size:13px;color:#666'><details><summary style='cursor:pointer;font-weight:700;color:#0b3d91'>View Demo Login</summary><div style='margin-top:10px'>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div></details></div>{forgot_link}"""+end()
 
 @app.route("/superadmin-forgot-password", methods=["GET","POST"])
 def superadmin_forgot_password():
