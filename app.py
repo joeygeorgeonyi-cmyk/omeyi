@@ -256,7 +256,7 @@ def top(t, s=""):
         <div style='background:white; width:62px; height:62px; border-radius:50%; margin:0 auto; display:flex; align-items:center; justify-content:center; overflow:hidden;'>
             <img src='/logo.jpg' style='width:52px; height:52px; object-fit:contain;'>
         </div>
-        <div style='color:white; font-size:26px; font-weight:800; margin-top:6px;'>Omeyi</div>
+    
         <div style='color:#D6E4FF; font-size:13px; margin-top:2px;'>{s if s else 'Your Shop, Simplified.'}</div>
         <div style='color:white; font-size:15px; font-weight:bold; margin-top:10px; border-top:1px solid rgba(255,255,255,0.3); padding-top:10px;'>{t}</div>
     </div>"""
