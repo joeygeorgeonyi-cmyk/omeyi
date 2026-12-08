@@ -76,6 +76,19 @@ def is_hashed(v):
     return str(v or '').startswith('sha256:')
 def store_pw(pw):
     return 'sha256:'+hash_pw(pw)
+
+def make_referral_code(shop_name, shop_id):
+    base = ''.join([c for c in (shop_name or 'OMEYI').upper() if c.isalnum()])[:6] or 'OMEYI'
+    return f"{base}-{shop_id}"
+
+def get_shop_by_referral_code(code):
+    try:
+        conn = get_db()
+        r = conn.execute("SELECT * FROM shops WHERE referral_code=?", (str(code or '').strip().upper(),)).fetchone()
+        return r
+    except:
+        return None
+
 def safe(row,*names):
     d=dict(row) if row is not None else {}
     for n in names:
@@ -217,6 +230,26 @@ def init_db():
         conn.commit()
     except:
         pass
+    # === OMEYI STEP 1: NEW COLUMNS FOR SIGNUP ===
+    for col in [
+        "shop_type TEXT DEFAULT ''",
+        "phone TEXT DEFAULT ''",
+        "trial_days INTEGER DEFAULT 3",
+        "is_trial INTEGER DEFAULT 0",
+        "referral_code TEXT DEFAULT ''",
+        "referred_by_shop_id INTEGER DEFAULT 0",
+        "referred_by_code TEXT DEFAULT ''"
+    ]:
+        try: conn.execute(f"ALTER TABLE shops ADD COLUMN {col}")
+        except: pass
+    conn.commit()
+
+    # === OMEYI STEP 1: REFERRAL TABLES ===
+    conn.execute("CREATE TABLE IF NOT EXISTS referrals (id INTEGER PRIMARY KEY, referrer_shop_id INTEGER, referred_shop_id INTEGER, referred_shop_name TEXT, plan TEXT, status TEXT DEFAULT 'Pending', date TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS referral_earnings (id INTEGER PRIMARY KEY, referrer_shop_id INTEGER, referred_shop_id INTEGER, amount REAL, stage TEXT, status TEXT DEFAULT 'Available', date TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS referral_withdrawals (id INTEGER PRIMARY KEY, shop_id INTEGER, amount REAL, bank TEXT, account TEXT, name TEXT, status TEXT DEFAULT 'Pending', date TEXT)")
+    conn.commit()
+
     conn.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, shop_id INTEGER, username TEXT UNIQUE, password TEXT, role TEXT, name TEXT, must_change INTEGER DEFAULT 1, pwd_changed_at TEXT DEFAULT '')")
     conn.execute("CREATE TABLE IF NOT EXISTS sales (id INTEGER PRIMARY KEY, shop_id INTEGER, item TEXT, qty REAL, price REAL, cost_price REAL DEFAULT 0, selling_price REAL DEFAULT 0, total REAL DEFAULT 0, created_by TEXT DEFAULT '', created_by_role TEXT DEFAULT '', date TEXT DEFAULT '')")
     conn.execute("CREATE TABLE IF NOT EXISTS purchases (id INTEGER PRIMARY KEY, shop_id INTEGER, item TEXT, qty REAL, price REAL, cost_price REAL DEFAULT 0, selling_price REAL DEFAULT 0, total REAL DEFAULT 0, expiry_date TEXT DEFAULT '', min_stock REAL DEFAULT 0, max_stock REAL DEFAULT 0, created_by TEXT DEFAULT '', created_by_role TEXT DEFAULT '', date TEXT DEFAULT '')")
@@ -297,6 +330,134 @@ def set_superadmin_password(new_pw):
         conn.commit()
     return True
 
+@app.route("/signup", methods=["GET", "POST"])
+def signup():
+    ref_code = request.args.get('ref', '') or request.form.get('ref_code', '')
+    ref_code = str(ref_code).strip().upper()
+
+    if request.method == "POST":
+        shop_name = request.form.get("shop_name", "").strip()
+        owner_name = request.form.get("owner_name", "").strip()
+        phone = request.form.get("phone", "").strip()
+        password = request.form.get("password", "").strip()
+        shop_type = request.form.get("shop_type", "").strip()
+        trial_days = request.form.get("trial_days", "3")
+        try: trial_days = int(trial_days)
+        except: trial_days = 3
+        if trial_days not in [3, 7]:
+            trial_days = 3
+
+        # Basic validation
+        if not shop_name or not owner_name or not phone or not password:
+            return STYLE + top("Signup Failed", "") + "<div class='card'><p>Please fill all fields.</p><a href='/signup'>Go Back</a></div>" + end()
+
+        conn = get_db()
+
+        # === ONE PHONE = ONE SHOP CHECK ===
+        try:
+            existing = conn.execute("SELECT * FROM shops WHERE phone=?", (phone,)).fetchone()
+        except:
+            existing = None
+
+        if existing:
+            return STYLE + top("Already Registered", "") + f"""
+            <div class='card' style='border:2px solid #dc2626'>
+                <h3>⚠️ This phone number already has an Omeyi Shop.</h3>
+                <p>One phone number = One Shop.</p>
+                <p>Shop: <b>{safe(existing,'name')}</b></p>
+                <p>If you want a second shop, or you forgot your shop details, please contact Super Admin:<br>
+                <b>08138886829</b> | clientsupport.omeyi@gmail.com</p>
+                <a href='/'>Go To Login</a>
+            </div>""" + end()
+
+        # === CHECK SHOP NAME DUPLICATE ===
+        try:
+            dup = conn.execute("SELECT * FROM shops WHERE name=?", (shop_name,)).fetchone()
+        except:
+            dup = None
+        if dup:
+            return STYLE + top("Signup Failed", "") + "<div class='card'><p>Shop name already exists. Please use another name.</p><a href='/signup'>Go Back</a></div>" + end()
+
+        # === REFERRAL: Find Referrer ===
+        referrer_id = 0
+        referred_by_code = ""
+        if ref_code:
+            ref_shop = get_shop_by_referral_code(ref_code)
+            if ref_shop:
+                referrer_id = int(ref_shop["id"])
+                referred_by_code = ref_code
+
+        # === CREATE SHOP ===
+        expiry = (datetime.date.today() + datetime.timedelta(days=trial_days)).isoformat()
+        # admin_user = owner_name as login username, admin_pass = hashed password
+        # We use shops table as before: admin_user / admin_pass
+        conn.execute("INSERT INTO shops (name, admin_user, admin_pass, is_active, sub_expiry, shop_type, phone, trial_days, is_trial, referred_by_shop_id, referred_by_code) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                     (shop_name, owner_name, hash_pw(password), 1, expiry, shop_type, phone, trial_days, 1, referrer_id, referred_by_code))
+        conn.commit()
+
+        # Get new shop id + generate referral code for this new shop
+        new_shop = conn.execute("SELECT * FROM shops WHERE phone=?", (phone,)).fetchone()
+        new_id = int(new_shop["id"])
+        my_code = make_referral_code(shop_name, new_id)
+        conn.execute("UPDATE shops SET referral_code=? WHERE id=?", (my_code, new_id))
+        conn.commit()
+
+        # === SAVE REFERRAL RECORD ===
+        if referrer_id and referrer_id != new_id:
+            conn.execute("INSERT INTO referrals (referrer_shop_id, referred_shop_id, referred_shop_name, plan, status, date) VALUES (?,?,?,?,?,?)",
+                         (referrer_id, new_id, shop_name, 'Trial', 'Pending', today_str()))
+            conn.commit()
+
+        return STYLE + top("Welcome to Omeyi!", "") + f"""
+        <div class='card' style='text-align:center;border:2px solid #16a34a'>
+            <h3>✅ Shop Created!</h3>
+            <p><b>{shop_name}</b> — {shop_type}</p>
+            <p>Your <b>{trial_days} Days Free Trial</b> started today.</p>
+            <p>Expires: <b>{expiry}</b></p>
+            <p>Your Referral Code: <b>{my_code}</b><br>
+            Your Link: <b>https://omeyi.onrender.com/signup?ref={my_code}</b></p>
+            <p>Login with:<br>Username: <b>{owner_name}</b><br>Password: (the one you created)</p>
+            <a href='/'><button class='green'>Go To Login</button></a>
+        </div>""" + end()
+
+    # GET — Show Form
+    ref_note = ""
+    if ref_code:
+        ref_shop = get_shop_by_referral_code(ref_code)
+        if ref_shop:
+            ref_note = f"<div class='card' style='background:#dcfce7;border:2px solid #16a34a'><b>🎉 You were invited by {safe(ref_shop,'name')}!</b><br><span class='muted'>Referral Code: {ref_code} applied.</span></div>"
+
+    return STYLE + top("Create Your Omeyi Shop", "Free Trial — No Payment Now") + f"""
+    {ref_note}
+    <div class='card'><h3>Create Shop</h3>
+    <form method='POST'>
+        <input type='hidden' name='ref_code' value='{ref_code}'>
+        <label>Shop Name</label><input name='shop_name' placeholder='e.g. Chidi Chemist' required>
+        <label>Your Name (Owner)</label><input name='owner_name' placeholder='e.g. Chidi Okafor' required>
+        <label>Phone Number (One Phone = One Shop)</label><input name='phone' placeholder='e.g. 0803...' required>
+        <label>Password</label><input name='password' type='password' required>
+        <label>Shop Type</label>
+        <select name='shop_type' required>
+            <option value=''>-- Select Shop Type --</option>
+            <option>Chemist</option>
+            <option>Provision</option>
+            <option>Supermarket</option>
+            <option>Cosmetics</option>
+            <option>Bakery</option>
+            <option>Water</option>
+            <option>Others</option>
+        </select>
+        <label>Choose Trial</label>
+        <select name='trial_days'>
+            <option value='3'>3 Days Free Trial</option>
+            <option value='7'>7 Days Free Trial</option>
+        </select>
+        <button class='green'>Create My Shop — Start Free Trial</button>
+    </form></div>
+    <div class='card' style='text-align:center'><span class='muted'>Already have a shop? <a href='/'>Login</a></span></div>
+    """ + end()
+
+
 @app.route("/", methods=["GET","POST"])
 def login():
     try: ensure_demo_shop()
@@ -341,7 +502,7 @@ def login():
     opts="".join([f"<option value='{s['id']}'>{s['name']}</option>" for s in shops])
     show_admin = request.args.get('admin') == '1'
     forgot_link = "<div style='text-align:center;margin-top:12px'><a href='/superadmin-forgot-password' style='font-size:13px;color:#0b3d91;font-weight:700'>Super Admin Forgot Password?</a></div>" if show_admin else "<div style='text-align:center;margin-top:12px'><a href='/superadmin-forgot-password' style='font-size:1px;color:transparent;text-decoration:none;opacity:0'>&nbsp;</a></div>"
-    return STYLE+top("login to manage your shop's daily business","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:40px;border-radius:12px;border:3px solid #fff'><p style='font-size:11px;margin:2px 0 0'><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card' style='font-size:13px;color:#666'><b>New Shop?</b> <a href='/subscription' style='font-size:13px'>View Subscription Plans</a><br><br><span style='font-size:12px;color:#888'>Enquiry: 08138886829 | clientsupport.omeyi@gmail.com</span></div><div class='card' style='font-size:13px;color:#666'><details><summary style='cursor:pointer;font-weight:700;color:#0b3d91'>View Demo Login</summary><div style='margin-top:10px'>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div></details></div>{forgot_link}"""+end()
+    return STYLE+top("login to manage your shop's daily business","Welcome to Omeyi")+f"""<div class='card' style='text-align:center'><img src='{QR_IMG}' style='width:40px;border-radius:12px;border:3px solid #fff'><p style='font-size:11px;margin:2px 0 0'><b>Scan to open Omeyi</b><br><span class='muted'>{APP_URL}</span></p></div><div class='card'><h3>Login</h3><form method='POST'><label>Select Shop (Staff Only)</label><select name='shop_id'><option value=''>-- Super Admin: Leave Empty --</option>{opts}</select><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><button>LOGIN</button></form></div><div class='card' style='font-size:13px;color:#666'><b>New Shop?</b> <a href='/signup' style='font-size:14px;font-weight:700'>Create New Shop — Start Free Trial</a><br><br><a href='/subscription' style='font-size:13px'>View Subscription Plans</a><br><br><span style='font-size:12px;color:#888'>Enquiry: 08138886829 | clientsupport.omeyi@gmail.com</span></div><div class='card' style='font-size:13px;color:#666'><details><summary style='cursor:pointer;font-weight:700;color:#0b3d91'>View Demo Login</summary><div style='margin-top:10px'>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234</div></details></div>{forgot_link}"""+end()
 @app.route("/superadmin-forgot-password", methods=["GET","POST"])
 def superadmin_forgot_password():
     if request.method=="POST":
@@ -810,6 +971,11 @@ def shop():
     html+=logout_bar()
     if role=='owner' and shop_rec:
         html+=f"""<div class="card" style="border:2px solid #0b3d91"><div class="section" style="margin:0 0 10px">👑 MD/CEO</div><table><tr><th>Name</th><td><b>{shop_rec['name']}</b></td></tr><tr><th>Designation</th><td><b>MD/CEO</b></td></tr><tr><th>Shop Name</th><td>{shop_rec['name']}</td></tr><tr><th>Shop ID</th><td>{sid}</td></tr></table></div>"""
+    if role=='owner' and shop_rec:
+        _my_code = safe(shop_rec, 'referral_code') or ''
+        _my_link = f"{APP_URL}/signup?ref={_my_code}" if _my_code else ''
+        html+=f"""<div class="card" style="border:2px solid #16a34a"><b>🎁 Your Referral Link</b><p class="muted">Share this — when a new shop signs up with it, you earn referral reward.</p><p><b>Code: {_my_code}</b><br><span style="word-break:break-all">{_my_link}</span></p><a href="{_my_link}" target="_blank"><button class="green">Share My Link</button></a> <button onclick="navigator.clipboard.writeText('{_my_link}');alert('Link copied!')">Copy Link</button></div>"""
+
     if role=='owner':
         html+="<div class='section'>👥 Staff List</div><div class='card'><table><tr><th>Name</th><th>Designation</th><th>Username</th><th>Performance</th></tr>"
         for u in staff_list:
@@ -1106,12 +1272,22 @@ def md_submission_remark(sid2):
 def subscription():
     if session.get('role')=='sales': return blocked_msg("Salesperson cannot view subscription.")
     plans=get_plans(); html=STYLE+top("Subscription","Pay to continue using Omeyi")+f"""<div class="card" style="text-align:center"><img src="{QR_IMG}" style="width:40px;border-radius:12px;border:3px solid #fff"><p style='font-size:11px;margin:2px 0 0'><b>Scan to open Omeyi</b><br><span class="muted">{APP_URL}</span></p></div>"""
-    for p in plans: html+=f"""<div class="card"><b>{p['name']} - {fmt(p['amount'])}</b> - {p['days']} days<br><span class="muted">{PRICE_NOTICE}</span><br><br>Pay to: <b>{PAYMENT_BANK} - {PAYMENT_ACCOUNT} - {PAYMENT_NAME}</b><br><a href="/subscription/pay?plan={p['name']}"><button class="green" style="margin-top:10px">I Have Paid For {p['name']}</button></a></div>"""
+    _cur_shop = ""
+    try:
+        _sid2 = session.get('shop_id', 0)
+        if _sid2:
+            _r2 = get_db().execute("SELECT name FROM shops WHERE id=?", (_sid2,)).fetchone()
+            if _r2: _cur_shop = _r2["name"]
+    except: pass
+    for p in plans: html+=f"""<div class="card"><b>{p['name']} - {fmt(p['amount'])}</b> - {p['days']} days<br><span class="muted">{PRICE_NOTICE}</span><br><br>Pay to: <b>{PAYMENT_BANK} - {PAYMENT_ACCOUNT} - {PAYMENT_NAME}</b><br><br><form method="POST" action="/subscription/pay"><input type="hidden" name="plan" value="{p['name']}"><label>Payer Full Name *</label><input name="payer_name" placeholder="e.g. Chidi Okafor" required><label>Shop Payment Is For *</label><input name="payer_shop" value="{_cur_shop}" placeholder="e.g. Chidi Chemist" required><button class="green" style="margin-top:10px">I Have Paid For {p['name']}</button></form></div>"""
+
     html+=f"""<div class="card"><b>How to pay:</b><br>1. Transfer to {PAYMENT_BANK} <b>{PAYMENT_ACCOUNT}</b> ({PAYMENT_NAME})<br>2. Click I Have Paid<br>3. Super Admin will confirm it.</div><a href="/shop">Go Back</a>"""+end(); return html
 
-@app.route("/subscription/pay")
+@app.route("/subscription/pay", methods=["GET","POST"])
 def sub_pay():
-    plan = request.args.get('plan','')
+    plan = request.form.get('plan','') or request.args.get('plan','')
+    payer_name = request.form.get('payer_name','').strip()
+    payer_shop = request.form.get('payer_shop','').strip()
     shop_id = session.get('shop_id', 0)
     shop_name = ""
     try:
@@ -1124,10 +1300,15 @@ def sub_pay():
         plans=get_plans(); amt=0
         for p in plans:
             if p["name"]==plan: amt=p["amount"]
-        conn.execute("INSERT INTO subscription_payments (shop_id, shop_name, plan, amount, status, date) VALUES (?,?,?,?,?,?)",(shop_id,shop_name,plan,amt,'Pending',today_str())); conn.commit()
+        try: conn.execute("ALTER TABLE subscription_payments ADD COLUMN payer_name TEXT"); conn.commit()
+        except: pass
+        try: conn.execute("ALTER TABLE subscription_payments ADD COLUMN payer_shop TEXT"); conn.commit()
+        except: pass
+        _save_shop = payer_shop or shop_name
+        conn.execute("INSERT INTO subscription_payments (shop_id, shop_name, plan, amount, status, date, payer_name, payer_shop) VALUES (?,?,?,?,?,?,?,?)",(shop_id,_save_shop,plan,amt,'Pending',today_str(),payer_name,payer_shop)); conn.commit()
     except Exception:
         pass
-    msg = f"Hello Super Admin, I have paid for Omeyi Subscription. Shop: {shop_name} (ID {shop_id}) - Plan: {plan}. Please confirm it. Thank you."
+    msg = f"Hello Super Admin, I have paid for Omeyi Subscription. Payer: {payer_name} - Shop Payment Is For: {payer_shop} (Shop ID {shop_id}) - Plan: {plan}. Please confirm it. Thank you."
     wa = wa_link("8037372296", msg)
     return STYLE+top("Payment Submitted","")+f"""<div class="card"><h3>✅ Payment Submitted</h3><p>Plan: {plan}<br>Shop: {shop_name} (ID {shop_id})<br>Pay to: {PAYMENT_BANK} - {PAYMENT_ACCOUNT} - {PAYMENT_NAME}</p><p><b>Your payment claim has been saved.</b> Super Admin will see it on the Super Admin page.</p><a href="{wa}"><button class="green">📲 Notify Super Admin on WhatsApp</button></a><br><br><a href="/shop">Go Back</a></div>"""+end()
 
