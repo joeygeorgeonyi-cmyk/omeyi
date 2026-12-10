@@ -605,7 +605,18 @@ def superadmin():
         pc=conn.execute("SELECT COUNT(*) as c FROM purchases WHERE shop_id=?",(s["id"],)).fetchone()
         rc=conn.execute("SELECT COUNT(*) as c FROM requests WHERE shop_id=?",(s["id"],)).fetchone()
         uc=conn.execute("SELECT COUNT(*) as c FROM users WHERE shop_id=?",(s["id"],)).fetchone()
-        total=int(safe(sc,'c'))+int(safe(pc,'c'))+int(safe(rc,'c'))+int(safe(uc,'c'))
+        try:
+            cutoff=(datetime.date.today()-datetime.timedelta(days=30)).isoformat()
+            sc30=conn.execute("SELECT COUNT(*) as c FROM sales WHERE shop_id=? AND date>=?",(s["id"],cutoff)).fetchone()
+            pc30=conn.execute("SELECT COUNT(*) as c FROM purchases WHERE shop_id=? AND date>=?",(s["id"],cutoff)).fetchone()
+            act30=int(safe(sc30,'c'))+int(safe(pc30,'c'))
+        except: act30=0
+        try:
+            today_sales=conn.execute("SELECT COUNT(*) as c FROM sales WHERE shop_id=? AND date=?",(s["id"],today_str())).fetchone()
+            today_n=int(safe(today_sales,'c'))
+        except: today_n=0
+        total=int(safe(sc,'c'))+int(safe(pc,'c'))+int(safe(rc,'c'))
+
         dl=None
         try:
             exp_str=str(safe(s,'sub_expiry') or '')
@@ -614,17 +625,62 @@ def superadmin():
                 dl=(exp - datetime.date.today()).days
         except:
             dl=None
-        traffic.append({"shop":s,"sales":int(safe(sc,'c')),"purchases":int(safe(pc,'c')),"total":total, "days_left":dl})
+        traffic.append({"shop":s,"sales":int(safe(sc,'c')),"purchases":int(safe(pc,'c')),"total":total, "days_left":dl, "staff":int(safe(uc,'c')), "act30":act30, "today_n":today_n})
     traffic_sorted=sorted(traffic, key=lambda x: x["total"], reverse=True)
-    rows="".join([f"<tr><td>{t['shop']['name']}</td><td>{t['shop']['admin_user']}</td><td>{'🟢 ON' if t['shop']['is_active'] else '🔴 OFF'}</td><td>{t['sales']} sales / {t['purchases']} purch</td><td><b>{t['total']}</b></td><td>{'No expiry' if t['days_left'] is None else str(t['days_left'])+' days left'}</td><td><a href='/edit-shop/{t['shop']['id']}'>Edit</a> | <a href='/toggle-shop/{t['shop']['id']}'>ON/OFF</a> | <a href='/delete-shop/{t['shop']['id']}' onclick=\"return confirm('Delete this shop?')\" style='color:#dc2626;font-weight:800'>Delete</a></td></tr>" for t in traffic_sorted])
+    rows="".join([f"<tr><td>{t['shop']['name']}</td><td>{t['shop']['admin_user']}</td><td>{'🟢 ON' if t['shop']['is_active'] else '🔴 OFF'}</td><td>{t['sales']} sales / {t['purchases']} purch</td><td><b>{t['total']}</b></td><td>👥 {t['staff']} staff — <a href='/superadmin-shop-staff/{t['shop']['id']}'>View Staff</a></td><td>30d: {t['act30']} | Today: {t['today_n']} sales</td><td>{'No expiry' if t['days_left'] is None else str(t['days_left'])+' days left'}</td><td><a href='/edit-shop/{t['shop']['id']}'>Edit</a> | <a href='/toggle-shop/{t['shop']['id']}'>ON/OFF</a> | <a href='/delete-shop/{t['shop']['id']}' onclick=\"return confirm('Delete this shop?')\" style='color:#dc2626;font-weight:800'>Delete</a></td></tr>" for t in traffic_sorted])
     meter=""
+    _max_t = max([t["total"] for t in traffic_sorted], default=0) or 1
     for t in traffic_sorted:
         col="red" if (t["days_left"] if t["days_left"] is not None else 999) < 7 else "green"
         dl_txt="No expiry" if t["days_left"] is None else str(t["days_left"])+" days left"
-        meter+='<div class="row-card"><div><b>'+str(t["shop"]["name"])+'</b> - ('+str(t["total"])+') activities - <span style="color:'+col+';font-weight:bold">'+dl_txt+'</span></div></div>'
+        _pct = int(t["total"]*100/_max_t) if _max_t else 0
+        meter+='<div class="row-card"><div><b>'+str(t["shop"]["name"])+'</b> - ('+str(t["total"])+') activities (30 days: '+str(t["act30"])+', Today: '+str(t["today_n"])+' sales, Staff: '+str(t["staff"])+') - <span style="color:'+col+';font-weight:bold">'+dl_txt+'</span><div style="background:#e2e8f0;height:10px;border-radius:6px;margin-top:6px"><div style="width:'+str(_pct)+'%;background:#16a34a;height:10px;border-radius:6px"></div></div><small>'+str(_pct)+'% of busiest shop</small></div></div>'
     shop_opts="".join([f"<option value='{s['id']}'>{s['name']} (ID {s['id']})</option>" for s in shops])
-    return STYLE+top("Super Admin","Super Admin")+f"""<div class="card"><b>Create Shop</b><form method="post" action="/create-shop"><label>Shop Name</label><input name="name" required><label>MD/CEO Username</label><input name="admin_user" required><label>MD/CEO Password</label><input name="admin_pass" type="password" required><label>Subscription Plan</label><select name="plan"><option value="14">14 Days Trial - FREE</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="365">Yearly (365 Days)</option></select><button>Create Shop</button></form></div><div class="card"><b>Add Staff</b><form method="post" action="/superadmin-create-user"><label>Select Shop</label><select name="shop_id">{shop_opts}</select><label>Full Name</label><input name="name" required><label>Username</label><input name="username" required><label>Password</label><input name="password" type="password" required><label>Role</label><select name="role"><option value="owner">MD/CEO</option><option value="manager">Manager</option><option value="sales">Salesperson</option><option value="admin">Admin</option></select><button class="green">Create MD / Staff</button></form></div><div class="card"><b>Demo Shop for Marketers</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234<br><a href='/'>Go to Login</a></div><div class="card"><b>📊 Traffic Meter</b><br>{meter or 'No traffic yet.'}</div><div class="card"><table><tr><th>Shop</th><th>MD User</th><th>Sub</th><th>Traffic</th><th>Total</th><th>Days Left</th><th>Action</th></tr>{rows}</table></div><div class="card"><a href="/edit-subscription-prices"><button class="blue">⚙️ Edit Subscription Prices</button></a></div><div class="card"><a href="/subscription-payments"><button class="green">💳 Subscription Payments - Confirm Renewal</button></a></div><div class="card"><a href="/superadmin-reset-user"><button class="blue">🔑 Reset Staff Password - For Forgotten Password</button></a></div><div class="card"><a href="/superadmin-forgot-password"><button class="blue">🔑 Reset Super Admin Password</button></a></div><div class="card"><a href="/superadmin-news"><button class="green">📰 Post / Manage News</button></a></div>"""+logout_bar()+end()
+    # FIX 8: Pending Withdrawals visible on Superadmin
+    try:
+        _pend = conn.execute("SELECT * FROM referral_withdrawals WHERE status='Pending' ORDER BY id DESC").fetchall()
+        _pend_total = sum(float(safe(w,'amount') or 0) for w in _pend)
+        if _pend:
+            _pend_rows = "".join([f"<tr><td><b>{dict((s['id'], s['name']) for s in shops).get(w['shop_id'], 'Shop '+str(w['shop_id']))}</b></td><td><b>{fmt(safe(w,'amount'))}</b></td><td>{w.get('bank','')} - {w.get('account','')} ({w.get('name','')})</td><td>{w.get('date','')}</td><td><a href='/approve-withdrawal/{w['id']}'><button class='small green'>Approve ✅</button></a> <a href='/reject-withdrawal/{w['id']}' onclick=\"return confirm('Reject this withdrawal?')\"><button class='small red'>Reject ❌</button></a></td></tr>" for w in _pend])
+            _pend_html = f"""<div class="card" style="border:2px solid #dc2626"><b>💸 Pending Withdrawal Requests ({len(_pend)}) — Total: {fmt(_pend_total)}</b><table><tr><th>Shop</th><th>Amount</th><th>Bank Details</th><th>Date</th><th>Action</th></tr>{_pend_rows}</table></div>"""
+        else:
+            _pend_html = """<div class="card" style="border:2px solid #16a34a"><b>💸 Pending Withdrawal Requests (0)</b><p class="muted">No pending withdrawals. All clear ✅</p></div>"""
+    except Exception as _e:
+        _pend_html = ""
+    return STYLE+top("Super Admin","Super Admin")+_pend_html+f"""<div class="card"><b>Create Shop</b><form method="post" action="/create-shop"><label>Shop Name</label><input name="name" required><label>MD/CEO Username</label><input name="admin_user" required><label>MD/CEO Password</label><input name="admin_pass" type="password" required><label>Subscription Plan</label><select name="plan"><option value="14">14 Days Trial - FREE</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="365">Yearly (365 Days)</option></select><button>Create Shop</button></form></div><div class="card"><b>Add Staff</b><form method="post" action="/superadmin-create-user"><label>Select Shop</label><select name="shop_id">{shop_opts}</select><label>Full Name</label><input name="name" required><label>Username</label><input name="username" required><label>Password</label><input name="password" type="password" required><label>Role</label><select name="role"><option value="owner">MD/CEO</option><option value="manager">Manager</option><option value="sales">Salesperson</option><option value="admin">Admin</option></select><button class="green">Create MD / Staff</button></form></div><div class="card"><b>Demo Shop for Marketers</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234<br><a href='/'>Go to Login</a></div><div class="card"><b>📊 Traffic Meter</b><br>{meter or 'No traffic yet.'}</div><div class="card"><table><tr><th>Shop</th><th>MD User</th><th>Sub</th><th>Traffic</th><th>Total</th><th>Days Left</th><th>Action</th></tr>{rows}</table></div><div class="card"><a href="/edit-subscription-prices"><button class="blue">⚙️ Edit Subscription Prices</button></a></div><div class="card"><a href="/subscription-payments"><button class="green">💳 Subscription Payments - Confirm Renewal</button></a></div><div class="card"><a href="/superadmin-reset-user"><button class="blue">🔑 Reset Staff Password - For Forgotten Password</button></a></div><div class="card"><a href="/superadmin-forgot-password"><button class="blue">🔑 Reset Super Admin Password</button></a></div><div class="card"><a href="/superadmin-news"><button class="green">📰 Post / Manage News</button></a></div>"""+logout_bar()+end()
+@app.route("/request-withdrawal", methods=["POST"])
+def request_withdrawal():
+    if session.get('role')!='owner': return blocked_msg("Only MD/CEO can request withdrawal.")
+    conn=get_db(); sid=session.get('shop_id')
+    try:
+        earns=conn.execute("SELECT * FROM referral_earnings WHERE referrer_shop_id=?",(sid,)).fetchall()
+        wds=conn.execute("SELECT * FROM referral_withdrawals WHERE shop_id=?",(sid,)).fetchall()
+        total=sum(float(safe(e,'amount') or 0) for e in earns)
+        used=sum(float(safe(w,'amount') or 0) for w in wds if str(safe(w,'status') or '') in ('Approved','Pending'))
+        avail=total-used
+        amt=_f(request.form.get("amount"))
+        if avail<5000: return f"Available earnings {fmt(avail)} is below N5,000 minimum. <a href='/shop'>Go Back</a>"
+        if amt<=0 or amt>avail: return f"Enter amount between 1 and {fmt(avail)}. <a href='/shop'>Go Back</a>"
+        conn.execute("INSERT INTO referral_withdrawals (shop_id, amount, bank, account, name, status, date) VALUES (?,?,?,?,?,?,?)",(sid,amt,request.form.get("bank"),request.form.get("account"),request.form.get("name"),'Pending',today_str())); conn.commit()
+    except Exception as e: return f"REAL ERROR: {e} <a href='/shop'>Go Back</a>"
+    return redirect("/shop")
 
+@app.route("/approve-withdrawal/<int:wid>")
+def approve_withdrawal(wid):
+    if session.get('role')!='superadmin': return blocked_msg("Only Super Admin.")
+    conn=get_db(); conn.execute("UPDATE referral_withdrawals SET status='Approved' WHERE id=?",(wid,)); conn.commit(); return redirect("/superadmin")
+
+@app.route("/reject-withdrawal/<int:wid>")
+def reject_withdrawal(wid):
+    if session.get('role')!='superadmin': return blocked_msg("Only Super Admin.")
+    conn=get_db(); conn.execute("UPDATE referral_withdrawals SET status='Rejected' WHERE id=?",(wid,)); conn.commit(); return redirect("/superadmin")
+@app.route("/superadmin-shop-staff/<int:sid>")
+def superadmin_shop_staff(sid):
+    if session.get('role')!='superadmin': return blocked_msg("Only Super Admin.")
+    conn=get_db(); shop=conn.execute("SELECT * FROM shops WHERE id=?",(sid,)).fetchone()
+    users=conn.execute("SELECT * FROM users WHERE shop_id=? ORDER BY id",(sid,)).fetchall()
+    rows="".join([f"<tr><td>{u['name']}</td><td>{display_role(u['role'])}</td><td>{u['username']}</td><td>{u['id']}</td></tr>" for u in users]) or "<tr><td colspan='4'>No staff yet.</td></tr>"
+    return STYLE+top(f"Staff - {shop['name'] if shop else sid}","Super Admin")+f"<div class='card'><b>Staff in this shop: {len(users)}</b><table><tr><th>Name</th><th>Role</th><th>Username</th><th>ID</th></tr>{rows}</table><br><a href='/superadmin'>Back to Super Admin</a></div>"+end()
 @app.route("/create-shop", methods=["POST"])
 def create_shop():
     if session.get('role')!='superadmin': return blocked_msg()
@@ -955,8 +1011,8 @@ def shop():
         html+=" <div class='section'>📦 Inventory / Stock List — With Cost + Selling Price</div><div class='card'><table><tr><th>Item</th><th>Qty In Stock</th><th>Cost Price</th><th>Selling Price</th><th>Status</th></tr>"
         for r in combined: html+=f"<tr><td><b>{r['item']}</b></td><td>{r['remaining']}</td><td>{fmt(r['cost_price'])}</td><td>{fmt(r['selling_price'])}</td><td>{r['status']}</td></tr>"
         html+="</table></div>"
-        opts="".join([f"<option value='{r['item']}'>{r['item']} - Available {r['remaining']}</option>" for r in combined if r['remaining']>0])
-        html+=f"""<div class="section">🛒 My Sales — Add Sale</div><div class="card"><form method="post" action="/sell"><label>Item</label><select name="item">{opts}</select><div class="grid2"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Selling Price (₦) Per One</label><input name="price" type="number" step="any" required></div></div><label>Or new item</label><input name="item_new"><button class="green">ADD SALE</button></form></div>"""
+        opts="".join([f"<option value='{r['item']}' data-price='{r['selling_price']}'>{r['item']} - Available {r['remaining']} - {fmt(r['selling_price'])}</option>" for r in combined if r['remaining']>0])
+        html+=f"""<div class="section">🛒 My Sales — Add Sale</div><div class="card"><form method="post" action="/sell"><label>🔍 Search Product (type name)</label><input type="text" id="saleSearch" placeholder="Type product name..." oninput="filterSaleItems(this.value)"><label>Item</label><select name="item" id="saleItemSelect" onchange="autoSalePrice()">{opts}</select><div class="grid2"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Selling Price (₦) Per One — auto-filled, you can edit</label><input name="price" id="salePriceInput" type="number" step="any" required></div></div><label>Or new item</label><input name="item_new"><button class="green">ADD SALE</button></form><script>function filterSaleItems(q){{var s=document.getElementById('saleItemSelect');q=(q||'').toLowerCase();for(var i=0;i<s.options.length;i++){{var o=s.options[i];o.style.display=o.text.toLowerCase().includes(q)?'':'none';}}var first=null;for(var j=0;j<s.options.length;j++){{if(s.options[j].style.display!=='none'){{first=s.options[j];break;}}}}if(first){{s.value=first.value;autoSalePrice();}}}}function autoSalePrice(){{var s=document.getElementById('saleItemSelect');var p=document.getElementById('salePriceInput');if(s&&s.selectedOptions[0]){{p.value=s.selectedOptions[0].getAttribute('data-price')||'';}}}}autoSalePrice();</script></div>"""
         html+=f"<div class='section'>👥 My Debtors — See & Settle Full / Partial + Timeline</div><div class='card'><form method='post' action='/add_debtor'><label>Customer Name</label><input name='name' required><label>Amount (₦)</label><input name='amount' type='number' step='any' required><label>Phone</label><input name='phone'><label>Item</label><input name='item'><label>Reason For Debtor</label><select name='reason'>{dr_opts}</select><label>Settlement Timeline</label><select name='timeframe'>{tl_opts}</select><button>Add Debtor</button></form><hr>"
         for r in my_debt:
             bal=float(safe(r,'amount') or 0)-float(safe(r,'paid_amount') or 0)
@@ -975,13 +1031,32 @@ def shop():
         _my_code = safe(shop_rec, 'referral_code') or ''
         _my_link = f"{APP_URL}/signup?ref={_my_code}" if _my_code else ''
         html+=f"""<div class="card" style="border:2px solid #16a34a"><b>🎁 Your Referral Link</b><p class="muted">Share this — when a new shop signs up with it, you earn referral reward.</p><p><b>Code: {_my_code}</b><br><span style="word-break:break-all">{_my_link}</span></p><a href="{_my_link}" target="_blank"><button class="green">Share My Link</button></a> <button onclick="navigator.clipboard.writeText('{_my_link}');alert('Link copied!')">Copy Link</button></div>"""
+        # FIX 3+4: Earnings table + Withdrawal at N5000
+    try:
+        _refs=conn.execute("SELECT * FROM referrals WHERE referrer_shop_id=? ORDER BY id DESC",(sid,)).fetchall()
+        _earns=conn.execute("SELECT * FROM referral_earnings WHERE referrer_shop_id=? ORDER BY id DESC",(sid,)).fetchall()
+        _wds=conn.execute("SELECT * FROM referral_withdrawals WHERE shop_id=? ORDER BY id DESC",(sid,)).fetchall()
+        _total_earn=sum(float(safe(e,'amount') or 0) for e in _earns)
+        _approved_wd=sum(float(safe(w,'amount') or 0) for w in _wds if str(safe(w,'status') or '')=='Approved')
+        _pending_wd=sum(float(safe(w,'amount') or 0) for w in _wds if str(safe(w,'status') or '')=='Pending')
+        _avail=_total_earn-_approved_wd-_pending_wd
+        _earn_rows="".join([f"<tr><td>{e.get('referred_shop_id','')}</td><td>{e.get('stage','')}</td><td>{fmt(safe(e,'amount'))}</td><td>{e.get('status','')} - {e.get('date','')}</td></tr>" for e in _earns]) or "<tr><td colspan='4'>No earnings yet. Share your referral link.</td></tr>"
+        _ref_rows="".join([f"<tr><td>{r.get('referred_shop_name','')}</td><td>{r.get('plan','')}</td><td>{r.get('status','')}</td><td>{r.get('date','')}</td></tr>" for r in _refs]) or "<tr><td colspan='4'>No referrals yet.</td></tr>"
+        _wd_rows="".join([f"<tr><td>{fmt(safe(w,'amount'))}</td><td>{w.get('bank','')} - {w.get('account','')} ({w.get('name','')})</td><td>{w.get('status','')}</td><td>{w.get('date','')}</td></tr>" for w in _wds]) or "<tr><td colspan='4'>No withdrawals yet.</td></tr>"
+        if _avail>=5000:
+            _wd_form=f"""<form method="post" action="/request-withdrawal"><label>Amount (Available {fmt(_avail)})</label><input name="amount" type="number" step="any" max="{_avail}" required><label>Bank</label><input name="bank" required><label>Account Number</label><input name="account" required><label>Account Name</label><input name="name" required><button class="green">Request Withdrawal</button></form>"""
+        else:
+            _wd_form=f"<p class='muted'>Withdraw when available earnings reach N5,000. You have {fmt(_avail)} available.</p>"
+        html+=f"""<div class="card" style="border:2px solid #f59e0b"><b>💰 My Earnings</b><p>Total Earned: <b>{fmt(_total_earn)}</b> | Approved Withdrawn: {fmt(_approved_wd)} | Pending: {fmt(_pending_wd)} | <b>Available: {fmt(_avail)}</b></p><b>Who You Referred</b><table><tr><th>Shop</th><th>Plan</th><th>Status</th><th>Date</th></tr>{_ref_rows}</table><br><b>Who Paid & How Much You Earned</b><table><tr><th>Referred Shop ID</th><th>Stage</th><th>Earned</th><th>Status / Date</th></tr>{_earn_rows}</table><br><b>Withdrawal Requests</b><table><tr><th>Amount</th><th>Bank Details</th><th>Status</th><th>Date</th></tr>{_wd_rows}</table><br>{_wd_form}</div>"""
+    except Exception as _e:
+        html+=f"<div class='card'>Earnings table could not load: {_e}</div>"
 
     if role=='owner':
         html+="<div class='section'>👥 Staff List</div><div class='card'><table><tr><th>Name</th><th>Designation</th><th>Username</th><th>Performance</th></tr>"
         for u in staff_list:
             sc=sum(1 for s in sales_all if s['created_by']==u['username']); pc=sum(1 for s in purch if s['created_by']==u['username']); rc=sum(1 for s in requests_list if s['created_by']==u['username'])
             html+=f"<tr><td><b>{u['name']}</b></td><td>{display_role(u['role'])}</td><td>{u['username']}</td><td>{sc} sales / {pc} purch / {rc} req</td></tr>"
-        html+="</table></div>"
+        html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"
     if role in ['owner','manager']:
         # FIXED: Opening narration line removed
         html += f"""<div class="card"><b>📊 Dashboard Totals</b><p>Choose a date to view Totals & Stock Values</p><form method="get"><input type="date" name="dash_date" value="{dash_date}"> <button>View</button></form><p><b>Showing:</b> {dash_date}</p><table>"""
@@ -1013,8 +1088,8 @@ def shop():
     for r in combined: html+=f"<tr><td><b>{r['item']}</b></td><td>{r['purch_qty']}</td><td>{r['sales_qty']}</td><td><b>{r['remaining']}</b></td><td>{fmt(r['cost_price'])}</td><td>{fmt(r['selling_price'])}</td><td>{r['expiry_date'] or '-'}</td><td>{r['status']}</td></tr>"
     html+="</table></div>"
     if role=='admin':
-        opts="".join([f"<option value='{r['item']}'>{r['item']} - Available {r['remaining']}</option>" for r in combined if r['remaining']>0])
-        html+=f"""<div class="section">🛒 Add Sale - Admin Only</div><div class="card"><form method="post" action="/sell"><label>Item</label><select name="item">{opts}</select><div class="grid2"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Selling Price (₦)</label><input name="price" type="number" step="any" required></div></div><label>Or new item</label><input name="item_new"><button class="green">ADD SALE</button></form></div>"""
+        opts="".join([f"<option value='{r['item']}' data-price='{r['selling_price']}'>{r['item']} - Available {r['remaining']} - {fmt(r['selling_price'])}</option>" for r in combined if r['remaining']>0])
+        html+=f"""<div class="section">🛒 Add Sale - Admin Only</div><div class="card"><form method="post" action="/sell"><label>🔍 Search Product (type name)</label><input type="text" id="saleSearch2" placeholder="Type product name..." oninput="filterSaleItems2(this.value)"><label>Item</label><select name="item" id="saleItemSelect2" onchange="autoSalePrice2()">{opts}</select><div class="grid2"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Selling Price (₦) — auto-filled, you can edit</label><input name="price" id="salePriceInput2" type="number" step="any" required></div></div><label>Or new item</label><input name="item_new"><button class="green">ADD SALE</button></form><script>function filterSaleItems2(q){{var s=document.getElementById('saleItemSelect2');q=(q||'').toLowerCase();for(var i=0;i<s.options.length;i++){{var o=s.options[i];o.style.display=o.text.toLowerCase().includes(q)?'':'none';}}var first=null;for(var j=0;j<s.options.length;j++){{if(s.options[j].style.display!=='none'){{first=s.options[j];break;}}}}if(first){{s.value=first.value;autoSalePrice2();}}}}function autoSalePrice2(){{var s=document.getElementById('saleItemSelect2');var p=document.getElementById('salePriceInput2');if(s&&s.selectedOptions[0]){{p.value=s.selectedOptions[0].getAttribute('data-price')||'';}}}}autoSalePrice2();</script></div>"""
     if role in ['manager','admin']:
         html+="""<div class="section">➕ Add Purchases<div class="card"><form method="post" action="/add_purchase"><label>Item Name</label><input name="item" required><div class="grid3"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Cost Price</label><input name="cost_price" type="number" step="any" required></div><div><label>Selling Price</label><input name="selling_price" type="number" step="any" required></div></div><div class="grid3"><div><label>Expiry Date</label><input name="expiry_date" type="date"></div><div><label>Min Stock</label><input name="min_stock" type="number" step="any" value="0"></div><div><label>Max Stock</label><input name="max_stock" type="number" step="any" value="0"></div></div><button class="orange">ADD PURCHASE</button></form></div>"""
     if role in ['manager','admin','owner']:
@@ -1108,7 +1183,16 @@ def shop():
 
 
 @app.route("/add_user", methods=["POST"])
-def add_user(): return blocked_msg("Only Super Admin can create staff.")
+def add_user():
+    if session.get('role') not in ['owner','superadmin']: return blocked_msg("Only MD/CEO or Super Admin can create staff.")
+    conn=get_db(); sid=session.get('shop_id') if session.get('role')=='owner' else int(request.form.get("shop_id") or 0)
+    role=request.form.get("role"); u=(request.form.get("username") or "").strip(); p=(request.form.get("password") or "").strip(); nm=request.form.get("name")
+    if role=='owner' and session.get('role')!='superadmin': return blocked_msg("Only Super Admin can create another MD/CEO.")
+    if not sid or not u or not p: return "Fill shop, username & password <a href='/shop'>Go Back</a>"
+    try:
+        conn.execute("INSERT INTO users (shop_id, username, password, role, name, must_change, pwd_changed_at) VALUES (?,?,?,?,?,1,?)",(sid,u,store_pw(p),role,nm,today_str())); conn.commit()
+    except Exception as e: return f"REAL ERROR: {e} <a href='/shop'>Go Back</a>"
+    return redirect("/shop")
 
 def _f(v, default=0):
     try: return float(v or 0)
@@ -1781,4 +1865,3 @@ def correct_page():
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
     app.run(host="0.0.0.0", port=port, debug=(os.environ.get("PORT") is None))
- 
