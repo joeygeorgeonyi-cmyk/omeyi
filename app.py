@@ -1,4 +1,5 @@
-from flask import Flask, request, redirect, session, send_file
+from flask import Flask, request, redirect, session, send_file, Response
+import json, io
 import datetime, os, sqlite3, urllib.parse, hashlib, secrets
 from datetime import date, timedelta
 try:	
@@ -1861,6 +1862,63 @@ def correct_page():
       </table>
     </div>
     """)
+  # ===== SECRET BACKROOM - SHOP BACKUP + RESTORE - BY LINK ONLY, NO BUTTONS =====
+SHOP_BACKUP_KEY = "omeyi-admin-123"
+SHOP_ALL_TABLES = ["shops","users","sales","purchases","debtors","creditors","losses","expenses","requests","submissions","alert_requests","shop_settings","subscription_plans","app_settings","business_news","referrals","referral_earnings","referral_withdrawals","edit_history","edit_requests","sponsor_analytics","subscription_payments"]
+
+@app.route("/backup")
+def shop_backup():
+    if request.args.get("key") != SHOP_BACKUP_KEY:
+        return redirect("/")
+    conn = get_db()
+    data = {"app": "Omeyi Shop", "date": today_str(), "tables": {}}
+    for t in SHOP_ALL_TABLES:
+        try:
+            rows = conn.execute("SELECT * FROM " + t).fetchall()
+            data["tables"][t] = [dict(r) for r in rows]
+        except Exception as e:
+            data["tables"][t] = []
+    try: conn.close()
+    except: pass
+    j = json.dumps(data, default=str, indent=2)
+    fname = f"shop_backup_{today_str()}.json"
+    return Response(j, mimetype="application/json", headers={"Content-Disposition": f"attachment; filename={fname}"})
+
+@app.route("/restore-backup", methods=["GET","POST"])
+def shop_restore_backup():
+    if request.args.get("key") != SHOP_BACKUP_KEY:
+        return redirect("/")
+    if request.method == "POST":
+        f = request.files.get("backup_file")
+        if not f:
+            return "No file selected."
+        try:
+            data = json.loads(f.read().decode("utf-8"))
+            tables = data.get("tables", data) if isinstance(data, dict) else {}
+            conn = get_db()
+            for t in SHOP_ALL_TABLES:
+                rows = tables.get(t, [])
+                if not isinstance(rows, list): continue
+                try: conn.execute("DELETE FROM " + t)
+                except: continue
+                for row in rows:
+                    if not isinstance(row, dict) or not row: continue
+                    cols = list(row.keys())
+                    vals = [row[c] for c in cols]
+                    ph = ",".join(["?"]*len(cols))
+                    try:
+                        conn.execute(f"INSERT INTO {t} ({','.join(cols)}) VALUES ({ph})", tuple(vals))
+                    except Exception as e:
+                        print("RESTORE SKIP", t, e)
+                try: conn.commit()
+                except: pass
+            try: conn.close()
+            except: pass
+            return "<div style='font-family:system-ui;padding:20px'><h2>Shop Backup Restored ✅</h2><p>All shop data is back. Please login again.</p><a href='/'>Login</a></div>"
+        except Exception as e:
+            return f"Restore failed: {e}"
+    return "<div style='font-family:system-ui;padding:20px'><h2>📤 Restore Shop Backup</h2><p>Choose the shop_backup_...json file you downloaded from your Backup link.</p><form method='post' enctype='multipart/form-data'><input type='file' name='backup_file' accept='.json' required><br><br><button style='background:#dc2626;color:#fff;padding:12px 20px;border:0;border-radius:8px;font-weight:700'>Restore Backup</button></form></div>"
+# ===== END SHOP BACKUP =====  
 
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
