@@ -15,6 +15,8 @@ def favicon():
 @app.after_request
 
 def inject_logo(response):
+    if response.mimetype == "application/json":
+        return response
     try:
         h = response.get_data(as_text=True)
         favicon_link = '<link rel="icon" href="/favicon.jpg">'
