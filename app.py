@@ -16,6 +16,9 @@ def favicon():
 def manifest():
     data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/favicon.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any"}]}
     return app.response_class(json.dumps(data), mimetype='application/json')
+@app.route('/sw.js')
+def sw():
+    return ("self.addEventListener('fetch',function(e){});", 200, {'Content-Type':'application/javascript'})
 @app.after_request
 
 def inject_logo(response):
@@ -25,6 +28,7 @@ def inject_logo(response):
         h = response.get_data(as_text=True)
         favicon_link = '<link rel="icon" href="/favicon.jpg">'
         favicon_link += '<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f5132">'
+        favicon_link += '<script>navigator.serviceWorker&&navigator.serviceWorker.register("/sw.js")</script>'
         h2 = h.replace('</head>', favicon_link + '</head>', 1) if ('</head>' in h) else (favicon_link + h)       
         response.set_data(h2)
     except Exception:
