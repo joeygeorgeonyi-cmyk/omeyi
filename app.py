@@ -11,10 +11,13 @@ def logo():
     return send_file('IMG-20261203-WA4288.jpg', mimetype='image/jpeg')
 @app.route('/favicon.jpg')
 def favicon():
-    return send_file('IMG-20261204-WA7737.jpg', mimetype='image/jpeg')
+    return send_file('IMG-20261218-WA4468.jpg', mimetype='image/jpeg')
+@app.route('/icon-192.jpg')
+def icon192():
+    return send_file('IMG-20261218-WA1332.jpg', mimetype='image/jpeg')
 @app.route('/manifest.json')
 def manifest():
-    data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/favicon.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any"}]}
+    data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/icon-192.jpg", "sizes": "192x192", "type": "image/jpeg", "purpose": "any maskable"}, {"src": "/favicon.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any maskable"}]}
     return app.response_class(json.dumps(data), mimetype='application/json')
 @app.route('/sw.js')
 def sw():
