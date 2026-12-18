@@ -14,7 +14,7 @@ def favicon():
     return send_file('IMG-20261204-WA7737.jpg', mimetype='image/jpeg')
 @app.route('/manifest.json')
 def manifest():
-    data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/logo.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any"}]}
+    data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/favicon.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any"}]}
     return app.response_class(json.dumps(data), mimetype='application/json')
 @app.after_request
 
