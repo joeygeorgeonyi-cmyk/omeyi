@@ -25,7 +25,7 @@ def inject_logo(response):
         h = response.get_data(as_text=True)
         favicon_link = '<link rel="icon" href="/favicon.jpg">'
         favicon_link += '<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f5132">'
-        h2 = h.replace('<body', favicon_link + '<body', 1) if ('<body' in h) else (favicon_link + h)
+        h2 = h.replace('</head>', favicon_link + '</head>', 1) if ('</head>' in h) else (favicon_link + h)       
         response.set_data(h2)
     except Exception:
         pass
