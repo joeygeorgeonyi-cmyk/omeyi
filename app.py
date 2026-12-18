@@ -12,6 +12,10 @@ def logo():
 @app.route('/favicon.jpg')
 def favicon():
     return send_file('IMG-20261204-WA7737.jpg', mimetype='image/jpeg')
+@app.route('/manifest.json')
+def manifest():
+    data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/login", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/logo.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any"}]}
+    return app.response_class(json.dumps(data), mimetype='application/json')
 @app.after_request
 
 def inject_logo(response):
@@ -20,6 +24,7 @@ def inject_logo(response):
     try:
         h = response.get_data(as_text=True)
         favicon_link = '<link rel="icon" href="/favicon.jpg">'
+        favicon_link += '<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f5132">'
         h2 = h.replace('<body', favicon_link + '<body', 1) if ('<body' in h) else (favicon_link + h)
         response.set_data(h2)
     except Exception:
