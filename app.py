@@ -9,15 +9,25 @@ app = Flask(__name__)
 @app.route('/logo.jpg')
 def logo():
     return send_file('IMG-20261203-WA4288.jpg', mimetype='image/jpeg')
+def _png_icon(filename, size):
+    from PIL import Image
+    img = Image.open(filename).convert('RGB').resize((size, size))
+    buf = io.BytesIO()
+    img.save(buf, 'PNG')
+    buf.seek(0)
+    return send_file(buf, mimetype='image/png')
 @app.route('/favicon.jpg')
 def favicon():
     return send_file('IMG-20261218-WA4468.jpg', mimetype='image/jpeg')
-@app.route('/icon-192.jpg')
+@app.route('/icon-192.png')
 def icon192():
-    return send_file('IMG-20261218-WA1332.jpg', mimetype='image/jpeg')
+    return _png_icon('IMG-20261218-WA1332.jpg', 192)
+@app.route('/icon-512.png')
+def icon512():
+    return _png_icon('IMG-20261218-WA4468.jpg', 512)
 @app.route('/manifest.json')
 def manifest():
-    data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/icon-192.jpg", "sizes": "192x192", "type": "image/jpeg", "purpose": "any maskable"}, {"src": "/favicon.jpg", "sizes": "512x512", "type": "image/jpeg", "purpose": "any maskable"}]}
+    data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"}, {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
     return app.response_class(json.dumps(data), mimetype='application/json')
 @app.route('/sw.js')
 def sw():
