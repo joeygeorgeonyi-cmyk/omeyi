@@ -29,6 +29,9 @@ def icon512():
 def manifest():
     data = {"name": "Omeyi Shop Manager", "short_name": "Omeyi Shop", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#0f5132", "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"}, {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
     return app.response_class(json.dumps(data), mimetype='application/json')
+@app.route('/.well-known/assetlinks.json')
+def assetlinks():
+    return Response(json.dumps([{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.omeyishop.app","sha256_cert_fingerprints":["38:CB:8F:54:6F:2A:84:C9:6E:3A:A3:F6:42:88:7A:CF:30:B2:3E:21:10:67:11:D6:F7:EE:50:7D:BA:43:94:C5"]}}]), mimetype='application/json')
 @app.route('/sw.js')
 def sw():
     return ("self.addEventListener('fetch',function(e){});", 200, {'Content-Type':'application/javascript'})
