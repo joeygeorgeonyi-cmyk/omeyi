@@ -1098,7 +1098,7 @@ def shop():
     except Exception as _e:
         html+=f"<div class='card'>Earnings table could not load: {_e}</div>"
 
-        if role=='owner':
+    if role=='owner':
         html+="<div class='card'><h3>👥 Staff List</h3><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Action</th></tr>"
         for u in staff_list:
             html+=f"<tr><td>{u['name']}</td><td>{u['username']}</td><td>{u['role']}</td><td><form method='post' action='/delete_user/{u['id']}' onsubmit=\"return confirm('Delete this user?')\"><button class='red' style='padding:6px 10px;font-size:12px'>Delete</button></form></td></tr>"
