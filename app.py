@@ -46,6 +46,7 @@ def inject_logo(response):
         favicon_link += '<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f5132">'
         favicon_link += '<script>navigator.serviceWorker&&navigator.serviceWorker.register("/sw.js")</script>'
         h2 = h.replace('</head>', favicon_link + '</head>', 1) if ('</head>' in h) else (favicon_link + h)       
+        h2=h2.replace('</body>',"""<script>function nf(e){var f=e.form;if(!f)return;var a=[].slice.call(f.querySelectorAll('input:not([type=hidden]):not([type=checkbox]),select,textarea')).filter(function(x){return !x.disabled&&x.offsetParent!==null});var i=a.indexOf(e);if(i<a.length-1)a[i+1].focus();else f.submit()}document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.form&&e.target.tagName!=='TEXTAREA'){e.preventDefault();nf(e.target)}});document.addEventListener('change',function(e){if(e.target.tagName==='SELECT'||e.target.type==='date')nf(e.target)});document.addEventListener('input',function(e){if(e.target.maxLength>0&&e.target.value.length>=e.target.maxLength)nf(e.target)});</script></body>""",1)
         response.set_data(h2)
     except Exception:
         pass
@@ -120,8 +121,17 @@ def get_shop_by_referral_code(code):
 def safe(row,*names):
     d=dict(row) if row is not None else {}
     for n in names:
-        if n in d and d[n] is not None: return d[n]
+        if n in d and d[n] is not None:
+            return d[n]
     return 0
+
+def is_premium_shop(sid):
+    try:
+        conn=get_db()
+        r=conn.execute("SELECT access_type FROM shops WHERE id=?",(sid,)).fetchone()
+        return str(safe(r,'access_type') or 'dual').lower()=='premium'
+    except:
+        return False
 def today_str(): return datetime.date.today().isoformat()
 def display_role(r): return {'owner':'MD/CEO','manager':'Manager','sales':'Salesperson','operations':'Operations','admin':'Admin','superadmin':'Super Admin'}.get(r,r or '')
 def fmt(n):
@@ -266,7 +276,8 @@ def init_db():
         "is_trial INTEGER DEFAULT 0",
         "referral_code TEXT DEFAULT ''",
         "referred_by_shop_id INTEGER DEFAULT 0",
-        "referred_by_code TEXT DEFAULT ''"
+        "referred_by_code TEXT DEFAULT ''",
+        "access_type TEXT DEFAULT 'dual'"
     ]:
         try: conn.execute(f"ALTER TABLE shops ADD COLUMN {col}")
         except: pass
@@ -739,6 +750,7 @@ def edit_shop(sid):
     if session.get('role')!='superadmin': return blocked_msg()
     conn=get_db()
     if request.method=="POST":
+        conn.execute("UPDATE shops SET access_type=? WHERE id=?",(request.form.get("access_type","dual"),sid)); conn.commit()
         new_pw=request.form.get("admin_pass","").strip()
         if new_pw:
             conn.execute("UPDATE shops SET name=?, admin_user=?, admin_pass=? WHERE id=?",(request.form.get("name"),request.form.get("admin_user"),store_pw(new_pw),sid))
@@ -748,7 +760,7 @@ def edit_shop(sid):
             conn.execute("UPDATE shops SET name=?, admin_user=? WHERE id=?",(request.form.get("name"),request.form.get("admin_user"),sid))
         conn.commit(); return redirect("/superadmin")
     s=conn.execute("SELECT * FROM shops WHERE id=?",(sid,)).fetchone()
-    return STYLE+top("Edit Shop","Super Admin")+f"""<div class="card"><form method="post"><label>Shop Name</label><input name="name" value="{s['name']}" required><label>MD Username</label><input name="admin_user" value="{s['admin_user']}" required><label>MD Password - Leave blank to keep old password, or type a NEW one</label><input name="admin_pass" type="password" placeholder="Leave blank to keep old"><button>Save</button></form></div><a href="/superadmin">Go Back</a>"""+end()
+    return STYLE+top("Edit Shop","Super Admin")+f"""<div class="card"><form method="post"><label>Shop Name</label><input name="name" value="{s['name']}" required><label>MD Username</label><input name="admin_user" value="{s['admin_user']}" required><label>MD Password - Leave blank to keep old password, or type a NEW one</label><input name="admin_pass" type="password" placeholder="Leave blank to keep old"><label>Access Type</label><select name="access_type"><option value="dual">Dual Access - Cannot Add Staff</option><option value="premium">Premium - Can Add Staff</option></select><button>Save</button></form></div><a href="/superadmin">Go Back</a>"""+end()
 
 @app.route("/toggle-shop/<int:sid>")
 def toggle_shop(sid):
@@ -1079,13 +1091,17 @@ def shop():
     except Exception as _e:
         html+=f"<div class='card'>Earnings table could not load: {_e}</div>"
 
-    if role=='owner':
+        if role=='owner':
         html+="<div class='section'>👥 Staff List</div><div class='card'><table><tr><th>Name</th><th>Designation</th><th>Username</th><th>Performance</th></tr>"
         for u in staff_list:
             sc=sum(1 for s in sales_all if s['created_by']==u['username']); pc=sum(1 for s in purch if s['created_by']==u['username']); rc=sum(1 for s in requests_list if s['created_by']==u['username'])
             html+=f"<tr><td><b>{u['name']}</b></td><td>{display_role(u['role'])}</td><td>{u['username']}</td><td>{sc} sales / {pc} purch / {rc} req</td></tr>"
-        html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='operations'>Operations (Sales + Manager)</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"
+        if is_premium_shop(sid):
+            html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='operations'>Operations (Sales + Manager)</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"    if role in ['owner','manager','admin']:
+        else:
+            html+="</table><hr><p><b>Dual Access:</b> Adding staff is Premium only.</p></div>"
     if role in ['owner','manager','admin']:
+        
         # FIXED: Opening narration line removed
         html += f"""<div class="card"><b>📊 Dashboard Totals</b><p>Choose a date to view Totals & Stock Values</p><form method="get"><input type="date" name="dash_date" value="{dash_date}"> <button>View</button></form><p><b>Showing:</b> {dash_date}</p><table>"""
         if role=='owner':
@@ -1095,6 +1111,7 @@ def shop():
         html += "<div class='card' style='border:2px solid #f59e0b'><b>📰 Business News For Your Shop</b><p class='muted'>Breaking news for your type of business - prices, NAFDAC, suppliers</p><a href='/news'><button class='orange'>View Business News</button></a></div>"
 
     if role=='owner':
+        
         # FIXED: Pie Chart 1 = QUANTITY (qty), not money
         total_perf=sum(x["qty"] for x in perf_list) or 1; colors=["#0b3d91","#0ea5e9","#16a34a","#f59e0b","#dc2626"]; segs=[]; start=0
         for i,x in enumerate(most_selling):
@@ -1207,13 +1224,11 @@ def shop():
             html+=f"<div class='row-card'><div><b>{s['period']} — {s['period_label']} - {s['status']}</b><br><span class='muted'>{s['summary']} • {s['date']}</span><br><b>Manager Remark:</b> {s['manager_remark']}<br>{('<b>MD Remark:</b> '+s['owner_remark']) if s['owner_remark'] else ''}{md_form}</div></div>"
         html+="</div>"
     return html+logout_bar()+ "<div class='card' style='display:flex;gap:10px'><a href='/correct' style='flex:1'><button class='orange' style='width:100%'>✏️ Request Correction / Edit Entry</button></a><a href='/edit-history' style='flex:1'><button class='blue' style='width:100%'>📝 Edit History</button></a></div>" +end()
-
-
-
 @app.route("/add_user", methods=["POST"])
 def add_user():
     if session.get('role') not in ['owner','superadmin']: return blocked_msg("Only MD/CEO or Super Admin can create staff.")
     conn=get_db(); sid=session.get('shop_id') if session.get('role')=='owner' else int(request.form.get("shop_id") or 0)
+    if session.get('role')=='owner' and not is_premium_shop(sid): return blocked_msg("Adding staff is available on Premium only.")
     role=request.form.get("role"); u=(request.form.get("username") or "").strip(); p=(request.form.get("password") or "").strip(); nm=request.form.get("name")
     if role=='owner' and session.get('role')!='superadmin': return blocked_msg("Only Super Admin can create another MD/CEO.")
     if not sid or not u or not p: return "Fill shop, username & password <a href='/shop'>Go Back</a>"
