@@ -766,7 +766,14 @@ def edit_shop(sid):
 def toggle_shop(sid):
     if session.get('role')!='superadmin': return blocked_msg()
     conn=get_db(); s=conn.execute("SELECT * FROM shops WHERE id=?",(sid,)).fetchone(); conn.execute("UPDATE shops SET is_active=? WHERE id=?",(0 if s["is_active"] else 1,sid)); conn.commit(); return redirect("/superadmin")
-
+@app.route("/toggle-access/<int:sid>")
+def toggle_access(sid):
+    if session.get('role')!='superadmin': return blocked_msg()
+    conn=get_db(); s=conn.execute("SELECT * FROM shops WHERE id=?",(sid,)).fetchone()
+    cur=str(safe(s,'access_type') or 'dual').lower()
+    new='discount' if cur=='premium' else 'premium'
+    conn.execute("UPDATE shops SET access_type=? WHERE id=?",(new,sid)); conn.commit()
+    return f"Shop {sid} is now {new.upper()} <a href='/superadmin'>Back to Super Admin</a>"
 @app.route("/delete-shop/<int:sid>")
 def delete_shop(sid):
     if session.get('role')!='superadmin': return blocked_msg()
@@ -1092,24 +1099,28 @@ def shop():
         html+=f"<div class='card'>Earnings table could not load: {_e}</div>"
 
     if role=='owner':
-        html+="<div class='section'>👥 Staff List</div><div class='card'><table><tr><th>Name</th><th>Designation</th><th>Username</th><th>Performance</th></tr>"
-        for u in staff_list:
-            sc=sum(1 for s in sales_all if s['created_by']==u['username']); pc=sum(1 for s in purch if s['created_by']==u['username']); rc=sum(1 for s in requests_list if s['created_by']==u['username'])
-            html+=f"<tr><td><b>{u['name']}</b></td><td>{display_role(u['role'])}</td><td>{u['username']}</td><td>{sc} sales / {pc} purch / {rc} req</td></tr>"
-        if is_premium_shop(sid):
-            html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='operations'>Operations (Sales + Manager)</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"
-        else:
-            html+="</table><hr><p><b>Dual Access:</b> Adding staff is Premium only.</p></div>"
-    if role in ['owner','manager','admin']:        
-        # FIXED: Opening narration line removed
-        html += f"""<div class="card"><b>📊 Dashboard Totals</b><p>Choose a date to view Totals & Stock Values</p><form method="get"><input type="date" name="dash_date" value="{dash_date}"> <button>View</button></form><p><b>Showing:</b> {dash_date}</p><table>"""
-        if role=='owner':
-            html += f"""<tr><th>Opening Stock Value (Cost)</th><td>{fmt(opening_cost)}</td></tr><tr><th>Opening Stock Value (Selling)</th><td>{fmt(opening_sell)}</td></tr><tr><th>Closing Stock Value (Cost)</th><td>{fmt(closing_cost)}</td></tr><tr><th>Closing Stock Value (Selling)</th><td>{fmt(closing_sell)}</td></tr>"""
-        html += f"""<tr><th>Total Stock Value (Cost)</th><td>{fmt(stock_val_cost)}</td></tr><tr><th>Total Stock Value (Selling)</th><td>{fmt(stock_val_sell)}</td></tr><tr><th>Total Sales Value</th><td>{fmt(sales_total)}</td></tr><tr><th>Total Purchases Value</th><td>{fmt(purch_total)}</td></tr><tr><th>Gross Profit Value</th><td>{fmt(gross_profit)}</td></tr><tr><th>Total Profit / Loss Value (Gross - Losses - Expenses)</th><td><b>{fmt(profit_loss)}</b></td></tr></table><br><div class="grid2"><a href="/subscription"><button class="orange">💳 Subscription</button></a><a href="/shop-settings"><button class="blue">⚙️ WhatsApp Settings</button></a></div>{'<a href="/print-transactions"><button style="margin-top:10px">🖨️ Print Transactions</button></a>' if role in ['owner','manager','admin'] else ''}</div>"""
-        # NEWS FEED LINK
-        html += "<div class='card' style='border:2px solid #f59e0b'><b>📰 Business News For Your Shop</b><p class='muted'>Breaking news for your type of business - prices, NAFDAC, suppliers</p><a href='/news'><button class='orange'>View Business News</button></a></div>"
-
-    if role=='owner':
+        if role=='owner':                                    # 1101, 4 spaces
+        html+="<div class='card'><h3>Staff List...       # 1102, 8 spaces
+        for u in staff_list:                             # 1103, 8 spaces
+            html+=f"<tr><td>{u['name']}...               # 1104, 12 spaces
+            html+=f"<form method='post'...Delete...      # 1105, 12 spaces
+        if is_premium_shop(sid):                         # 1106, 8 spaces
+            html+="</table><hr><b>Add Staff (Premium)... # 1107, 12 spaces
+        else:                                            # 1108, 8 spaces
+            if len(staff_list)>=1:                       # 1109, 12 spaces
+                html+="</table><hr><p><b>Discount...      # 1110, 16 spaces
+            else:                                        # 1111, 12 spaces
+                html+="</table><hr><b>Add Operations...  # 1112, 16 spaces
+    if role in ['owner','manager','admin']:              # 1113, 4 spaces
+        # FIXED: Overview only...                        # 1114, 8 spaces
+        html+="<div class='card'><h3>Overview</h3>...    # 1115, 8 spaces
+        if role=='owner':                                # 1116, 8 spaces
+            html+=f"<p>Total Sales...                    # 1117, 12 spaces
+            html+=f"<p>Total Debtors...                  # 1118, 12 spaces
+            html+=f"<p>Total Profit...                   # 1119, 12 spaces
+            html+=f"<p>Total Expenses...                 # 1120, 12 spaces
+        html+="</div>"                                   # 1121, 8 spaces
+    if role=='owner':                                    # 1122, 4 spaces
         
         # FIXED: Pie Chart 1 = QUANTITY (qty), not money
         total_perf=sum(x["qty"] for x in perf_list) or 1; colors=["#0b3d91","#0ea5e9","#16a34a","#f59e0b","#dc2626"]; segs=[]; start=0
