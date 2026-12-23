@@ -1091,17 +1091,16 @@ def shop():
     except Exception as _e:
         html+=f"<div class='card'>Earnings table could not load: {_e}</div>"
 
-        if role=='owner':
+    if role=='owner':
         html+="<div class='section'>👥 Staff List</div><div class='card'><table><tr><th>Name</th><th>Designation</th><th>Username</th><th>Performance</th></tr>"
         for u in staff_list:
             sc=sum(1 for s in sales_all if s['created_by']==u['username']); pc=sum(1 for s in purch if s['created_by']==u['username']); rc=sum(1 for s in requests_list if s['created_by']==u['username'])
             html+=f"<tr><td><b>{u['name']}</b></td><td>{display_role(u['role'])}</td><td>{u['username']}</td><td>{sc} sales / {pc} purch / {rc} req</td></tr>"
         if is_premium_shop(sid):
-            html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='operations'>Operations (Sales + Manager)</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"    if role in ['owner','manager','admin']:
+            html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='operations'>Operations (Sales + Manager)</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"
         else:
             html+="</table><hr><p><b>Dual Access:</b> Adding staff is Premium only.</p></div>"
-    if role in ['owner','manager','admin']:
-        
+    if role in ['owner','manager','admin']:        
         # FIXED: Opening narration line removed
         html += f"""<div class="card"><b>📊 Dashboard Totals</b><p>Choose a date to view Totals & Stock Values</p><form method="get"><input type="date" name="dash_date" value="{dash_date}"> <button>View</button></form><p><b>Showing:</b> {dash_date}</p><table>"""
         if role=='owner':
