@@ -126,12 +126,7 @@ def safe(row,*names):
     return 0
 
 def is_premium_shop(sid):
-    try:
-        conn=get_db()
-        r=conn.execute("SELECT access_type FROM shops WHERE id=?",(sid,)).fetchone()
-        return str(safe(r,'access_type') or 'dual').lower()=='premium'
-    except:
-        return False
+        return True
 def today_str(): return datetime.date.today().isoformat()
 def display_role(r): return {'owner':'MD/CEO','manager':'Manager','sales':'Salesperson','operations':'Operations','admin':'Admin','superadmin':'Super Admin'}.get(r,r or '')
 def fmt(n):
