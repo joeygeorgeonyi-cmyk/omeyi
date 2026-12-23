@@ -1098,29 +1098,18 @@ def shop():
     except Exception as _e:
         html+=f"<div class='card'>Earnings table could not load: {_e}</div>"
 
-    if role=='owner':
-        if role=='owner':                                    # 1101, 4 spaces
-        html+="<div class='card'><h3>Staff List...       # 1102, 8 spaces
-        for u in staff_list:                             # 1103, 8 spaces
-            html+=f"<tr><td>{u['name']}...               # 1104, 12 spaces
-            html+=f"<form method='post'...Delete...      # 1105, 12 spaces
-        if is_premium_shop(sid):                         # 1106, 8 spaces
-            html+="</table><hr><b>Add Staff (Premium)... # 1107, 12 spaces
-        else:                                            # 1108, 8 spaces
-            if len(staff_list)>=1:                       # 1109, 12 spaces
-                html+="</table><hr><p><b>Discount...      # 1110, 16 spaces
-            else:                                        # 1111, 12 spaces
-                html+="</table><hr><b>Add Operations...  # 1112, 16 spaces
-    if role in ['owner','manager','admin']:              # 1113, 4 spaces
-        # FIXED: Overview only...                        # 1114, 8 spaces
-        html+="<div class='card'><h3>Overview</h3>...    # 1115, 8 spaces
-        if role=='owner':                                # 1116, 8 spaces
-            html+=f"<p>Total Sales...                    # 1117, 12 spaces
-            html+=f"<p>Total Debtors...                  # 1118, 12 spaces
-            html+=f"<p>Total Profit...                   # 1119, 12 spaces
-            html+=f"<p>Total Expenses...                 # 1120, 12 spaces
-        html+="</div>"                                   # 1121, 8 spaces
-    if role=='owner':                                    # 1122, 4 spaces
+        if role=='owner':
+        html+="<div class='card'><h3>👥 Staff List</h3><table><tr><th>Name</th><th>Username</th><th>Role</th><th>Action</th></tr>"
+        for u in staff_list:
+            html+=f"<tr><td>{u['name']}</td><td>{u['username']}</td><td>{u['role']}</td><td><form method='post' action='/delete_user/{u['id']}' onsubmit=\"return confirm('Delete this user?')\"><button class='red' style='padding:6px 10px;font-size:12px'>Delete</button></form></td></tr>"
+        if is_premium_shop(sid):
+            html+="</table><hr><b>➕ Add Staff (Premium)</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='operations'>Operations (Manager + Salesperson)</option><option value='salesperson'>Salesperson</option></select><button class='green'>Add Staff</button></form></div>"
+        else:
+            if len(staff_list)>=1:
+                html+="</table><hr><p><b>Discount Account:</b> Dual access already used, MD/CEO + Operations. Upgrade to Premium to add more staff.</p></div>"
+            else:
+                html+="</table><hr><b>➕ Add Operations User (Manager + Salesperson)</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><input type='hidden' name='role' value='operations'><button class='green'>Add Operations User</button></form></div>"
+    if role in ['owner','manager','admin']:                                    # 1122, 4 spaces
         
         # FIXED: Pie Chart 1 = QUANTITY (qty), not money
         total_perf=sum(x["qty"] for x in perf_list) or 1; colors=["#0b3d91","#0ea5e9","#16a34a","#f59e0b","#dc2626"]; segs=[]; start=0
