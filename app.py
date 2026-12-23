@@ -123,7 +123,7 @@ def safe(row,*names):
         if n in d and d[n] is not None: return d[n]
     return 0
 def today_str(): return datetime.date.today().isoformat()
-def display_role(r): return {'owner':'MD/CEO','manager':'Manager','sales':'Salesperson','admin':'Admin','superadmin':'Super Admin'}.get(r,r or '')
+def display_role(r): return {'owner':'MD/CEO','manager':'Manager','sales':'Salesperson','operations':'Operations','admin':'Admin','superadmin':'Super Admin'}.get(r,r or '')
 def fmt(n):
     try: return f"₦{float(n or 0):,.0f}"
     except: return "₦0"
@@ -510,7 +510,7 @@ def login():
             sh=conn.execute("SELECT * FROM shops WHERE id=?",(r["shop_id"],)).fetchone()
             if sh and not sh["is_active"]:
                 return STYLE+top("Shop OFF","")+f"<div class='card'><h3>⛔ Shop Subscription OFF</h3><p>Super Admin has put this shop OFF.</p><a href='/'>Go Back</a></div>"+end()
-            session.update(role=r["role"],username=r["username"],shop_id=r["shop_id"],name=r["name"])
+            session.update(role=("admin" if r["role"]=="operations" else r["role"]),actual_role=r["role"],username=r["username"],shop_id=r["shop_id"],name=r["name"])            
             if needs_pwd_change(r): return redirect("/change-password?first=1")
             return redirect("/shop")
         s2=conn.execute("SELECT * FROM shops WHERE id=? AND admin_user=?",(selected_shop,u)).fetchone()
@@ -675,7 +675,7 @@ def superadmin():
             _pend_html = """<div class="card" style="border:2px solid #16a34a"><b>💸 Pending Withdrawal Requests (0)</b><p class="muted">No pending withdrawals. All clear ✅</p></div>"""
     except Exception as _e:
         _pend_html = ""
-    return STYLE+top("Super Admin","Super Admin")+_pend_html+f"""<div class="card"><b>Create Shop</b><form method="post" action="/create-shop"><label>Shop Name</label><input name="name" required><label>MD/CEO Username</label><input name="admin_user" required><label>MD/CEO Password</label><input name="admin_pass" type="password" required><label>Subscription Plan</label><select name="plan"><option value="14">14 Days Trial - FREE</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="365">Yearly (365 Days)</option></select><button>Create Shop</button></form></div><div class="card"><b>Add Staff</b><form method="post" action="/superadmin-create-user"><label>Select Shop</label><select name="shop_id">{shop_opts}</select><label>Full Name</label><input name="name" required><label>Username</label><input name="username" required><label>Password</label><input name="password" type="password" required><label>Role</label><select name="role"><option value="owner">MD/CEO</option><option value="manager">Manager</option><option value="sales">Salesperson</option><option value="admin">Admin</option></select><button class="green">Create MD / Staff</button></form></div><div class="card"><b>Demo Shop for Marketers</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234<br><a href='/'>Go to Login</a></div><div class="card"><b>📊 Traffic Meter</b><br>{meter or 'No traffic yet.'}</div><div class="card"><table><tr><th>Shop</th><th>MD User</th><th>Sub</th><th>Traffic</th><th>Total</th><th>Days Left</th><th>Action</th></tr>{rows}</table></div><div class="card"><a href="/edit-subscription-prices"><button class="blue">⚙️ Edit Subscription Prices</button></a></div><div class="card"><a href="/subscription-payments"><button class="green">💳 Subscription Payments - Confirm Renewal</button></a></div><div class="card"><a href="/superadmin-reset-user"><button class="blue">🔑 Reset Staff Password - For Forgotten Password</button></a></div><div class="card"><a href="/superadmin-forgot-password"><button class="blue">🔑 Reset Super Admin Password</button></a></div><div class="card"><a href="/superadmin-news"><button class="green">📰 Post / Manage News</button></a></div>"""+logout_bar()+end()
+    return STYLE+top("Super Admin","Super Admin")+_pend_html+f"""<div class="card"><b>Create Shop</b><form method="post" action="/create-shop"><label>Shop Name</label><input name="name" required><label>MD/CEO Username</label><input name="admin_user" required><label>MD/CEO Password</label><input name="admin_pass" type="password" required><label>Subscription Plan</label><select name="plan"><option value="14">14 Days Trial - FREE</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="365">Yearly (365 Days)</option></select><button>Create Shop</button></form></div><div class="card"><b>Add Staff</b><form method="post" action="/superadmin-create-user"><label>Select Shop</label><select name="shop_id">{shop_opts}</select><label>Full Name</label><input name="name" required><label>Username</label><input name="username" required><label>Password</label><input name="password" type="password" required><label>Role</label><select name="role"><option value="owner">MD/CEO</option><option value="manager">Manager</option><option value="sales">Salesperson</option><option value="operations">Operations (Sales + Manager)</option><option value="admin">Admin</option></select><button class="green">Create MD / Staff</button></form></div><div class="card"><b>Demo Shop for Marketers</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234<br><a href='/'>Go to Login</a></div><div class="card"><b>📊 Traffic Meter</b><br>{meter or 'No traffic yet.'}</div><div class="card"><table><tr><th>Shop</th><th>MD User</th><th>Sub</th><th>Traffic</th><th>Total</th><th>Days Left</th><th>Action</th></tr>{rows}</table></div><div class="card"><a href="/edit-subscription-prices"><button class="blue">⚙️ Edit Subscription Prices</button></a></div><div class="card"><a href="/subscription-payments"><button class="green">💳 Subscription Payments - Confirm Renewal</button></a></div><div class="card"><a href="/superadmin-reset-user"><button class="blue">🔑 Reset Staff Password - For Forgotten Password</button></a></div><div class="card"><a href="/superadmin-forgot-password"><button class="blue">🔑 Reset Super Admin Password</button></a></div><div class="card"><a href="/superadmin-news"><button class="green">📰 Post / Manage News</button></a></div>"""+logout_bar()+end()
 @app.route("/request-withdrawal", methods=["POST"])
 def request_withdrawal():
     if session.get('role')!='owner': return blocked_msg("Only MD/CEO can request withdrawal.")
@@ -771,7 +771,7 @@ def delete_shop(sid):
 @app.route("/news")
 def news_page():
     if 'role' not in session: return redirect("/")
-    if session.get('role') not in ['owner','manager']: return blocked_msg("Only MD/CEO & Manager can see Business News.")
+    if session.get('role') not in ['owner','manager','admin']: return blocked_msg("Only MD/CEO & Manager can see Business News.")
     conn=get_db()
     # Add sponsored columns if not exist (safe to run every time)
     try:
@@ -1050,7 +1050,7 @@ def shop():
         for r in my_sales: html+=f"<tr><td>{r['item']}</td><td>{r['qty']}</td><td>{fmt(safe(r,'total'))}</td><td>{r['date']}</td></tr>"
         html+="</table></div>"
         return html+logout_bar()+end()
-    html=STYLE+top(f"Welcome, {session.get('name')} ({display_role(role)})",f"Shop ID {sid} • Today {today_str()}")
+    html=STYLE+top(f"Welcome, {session.get('name')} ({display_role(session.get('actual_role') or role)})",f"Shop ID {sid} • Today {today_str()}")
     html+=banner+alert_html
     html+=logout_bar()
     if role=='owner' and shop_rec:
@@ -1084,13 +1084,13 @@ def shop():
         for u in staff_list:
             sc=sum(1 for s in sales_all if s['created_by']==u['username']); pc=sum(1 for s in purch if s['created_by']==u['username']); rc=sum(1 for s in requests_list if s['created_by']==u['username'])
             html+=f"<tr><td><b>{u['name']}</b></td><td>{display_role(u['role'])}</td><td>{u['username']}</td><td>{sc} sales / {pc} purch / {rc} req</td></tr>"
-        html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"
-    if role in ['owner','manager']:
+        html+="</table><hr><b>➕ Add Staff For My Shop</b><form method='post' action='/add_user'><label>Full Name</label><input name='name' required><label>Username</label><input name='username' required><label>Password</label><input name='password' type='password' required><label>Role</label><select name='role'><option value='manager'>Manager</option><option value='sales'>Salesperson</option><option value='operations'>Operations (Sales + Manager)</option><option value='admin'>Admin</option></select><button class='green'>Add Staff</button></form></div>"
+    if role in ['owner','manager','admin']:
         # FIXED: Opening narration line removed
         html += f"""<div class="card"><b>📊 Dashboard Totals</b><p>Choose a date to view Totals & Stock Values</p><form method="get"><input type="date" name="dash_date" value="{dash_date}"> <button>View</button></form><p><b>Showing:</b> {dash_date}</p><table>"""
         if role=='owner':
             html += f"""<tr><th>Opening Stock Value (Cost)</th><td>{fmt(opening_cost)}</td></tr><tr><th>Opening Stock Value (Selling)</th><td>{fmt(opening_sell)}</td></tr><tr><th>Closing Stock Value (Cost)</th><td>{fmt(closing_cost)}</td></tr><tr><th>Closing Stock Value (Selling)</th><td>{fmt(closing_sell)}</td></tr>"""
-        html += f"""<tr><th>Total Stock Value (Cost)</th><td>{fmt(stock_val_cost)}</td></tr><tr><th>Total Stock Value (Selling)</th><td>{fmt(stock_val_sell)}</td></tr><tr><th>Total Sales Value</th><td>{fmt(sales_total)}</td></tr><tr><th>Total Purchases Value</th><td>{fmt(purch_total)}</td></tr><tr><th>Gross Profit Value</th><td>{fmt(gross_profit)}</td></tr><tr><th>Total Profit / Loss Value (Gross - Losses - Expenses)</th><td><b>{fmt(profit_loss)}</b></td></tr></table><br><div class="grid2"><a href="/subscription"><button class="orange">💳 Subscription</button></a><a href="/shop-settings"><button class="blue">⚙️ WhatsApp Settings</button></a></div>{'<a href="/print-transactions"><button style="margin-top:10px">🖨️ Print Transactions</button></a>' if role in ['owner','manager'] else ''}</div>"""
+        html += f"""<tr><th>Total Stock Value (Cost)</th><td>{fmt(stock_val_cost)}</td></tr><tr><th>Total Stock Value (Selling)</th><td>{fmt(stock_val_sell)}</td></tr><tr><th>Total Sales Value</th><td>{fmt(sales_total)}</td></tr><tr><th>Total Purchases Value</th><td>{fmt(purch_total)}</td></tr><tr><th>Gross Profit Value</th><td>{fmt(gross_profit)}</td></tr><tr><th>Total Profit / Loss Value (Gross - Losses - Expenses)</th><td><b>{fmt(profit_loss)}</b></td></tr></table><br><div class="grid2"><a href="/subscription"><button class="orange">💳 Subscription</button></a><a href="/shop-settings"><button class="blue">⚙️ WhatsApp Settings</button></a></div>{'<a href="/print-transactions"><button style="margin-top:10px">🖨️ Print Transactions</button></a>' if role in ['owner','manager','admin'] else ''}</div>"""
         # NEWS FEED LINK
         html += "<div class='card' style='border:2px solid #f59e0b'><b>📰 Business News For Your Shop</b><p class='muted'>Breaking news for your type of business - prices, NAFDAC, suppliers</p><a href='/news'><button class='orange'>View Business News</button></a></div>"
 
@@ -1524,7 +1524,7 @@ def creditor_whatsapp(cid):
 
 @app.route("/print-transactions")
 def print_transactions():
-    if session.get('role') not in ['owner','manager']: return blocked_msg("Only MD/CEO & Manager can print.")
+    if session.get('role') not in ['owner','manager','admin']: return blocked_msg("Only MD/CEO & Manager can print.")
     sid=session.get('shop_id')
     from_date=request.args.get("from_date") or today_str()[:10]
     to_date=request.args.get("to_date") or today_str()[:10]
