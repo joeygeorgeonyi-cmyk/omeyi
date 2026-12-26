@@ -1,5 +1,5 @@
 from flask import Flask, request, redirect, session, send_file, Response
-import json, io, csv
+import json, io, csv, base64
 import datetime, os, sqlite3, urllib.parse, hashlib, secrets
 from datetime import date, timedelta
 try:	
@@ -62,6 +62,8 @@ app.secret_key = os.environ.get("SECRET_KEY", "omeyi-secret-key")
 DATABASE_URL = os.environ.get("DATABASE_URL")
 DB = "shop.db"
 APP_URL = "https://omeyi.onrender.com"
+REFERRAL_ENABLED = False
+SUB_GRACE_DAYS = 3
 PAYMENT_BANK = "Opay"; PAYMENT_ACCOUNT = "8037372296"; PAYMENT_NAME = "Joseph George"
 PRICE_NOTICE = "(Prices may be reviewed at any time)"
 SUPERADMIN_USERNAME = "superadmin"
@@ -250,6 +252,23 @@ def period_totals(rows, date_field='date'):
     def s(days): return sum(float(safe(r,'total') or safe(r,'amount') or 0) for r in rows if str(safe(r,date_field) or '') >= (t-datetime.timedelta(days=days)).isoformat())
     return {"today":s(0),"week":s(7),"month":s(30),"quarter":s(90),"year":s(365)}
 
+@app.before_request
+def subscription_lock():
+    if session.get('role')=='superadmin' or not session.get('shop_id'): return None
+    path=request.path
+    if not REFERRAL_ENABLED and path.startswith(('/request-withdrawal','/approve-withdrawal','/reject-withdrawal')): return "Not found",404
+    if path in ['/','/signup','/logout','/change-password'] or path.startswith('/subscription') or path.startswith('/superadmin'): return None
+    if path.endswith(('.jpg','.png','.json','.js')): return None
+    try:
+        s=get_db().execute("SELECT sub_expiry FROM shops WHERE id=?",(session.get('shop_id'),)).fetchone()
+        exp=datetime.date.fromisoformat(str(safe(s,'sub_expiry') or '')[:10])
+    except: return None
+    overdue=(datetime.date.today()-exp).days
+    if overdue<=0: return None
+    mutating_get=path.startswith(('/settle_','/toggle-','/delete-','/approve-','/reject-','/reset_demo','/set_branch'))
+    if overdue<=SUB_GRACE_DAYS and request.method=='GET' and not mutating_get: return None
+    grace_note=f"Read-only grace period: {SUB_GRACE_DAYS-overdue} day(s) left." if overdue<=SUB_GRACE_DAYS else "Grace period has ended."
+    return f"<h2 style='text-align:center;margin-top:100px'>Subscription Expired</h2><p style='text-align:center'>Your subscription ended on {exp}. {grace_note}</p><p style='text-align:center'><a href='/subscription'>Pay / Renew</a> | <a href='/shop'>View Shop</a> | <a href='/logout'>Logout</a></p>",403
 def sub_banner(shop_id):
     try:
         conn=get_db()
@@ -363,6 +382,11 @@ def init_db():
     for col in ["must_change INTEGER DEFAULT 1","pwd_changed_at TEXT DEFAULT ''","branch_id INTEGER DEFAULT 0"]:
         try: conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
         except: pass
+    for col in ["receipt_name TEXT DEFAULT ''","receipt_type TEXT DEFAULT ''","receipt_data TEXT DEFAULT ''"]:
+        try: conn.execute(f"ALTER TABLE purchases ADD COLUMN {col}")
+        except: pass
+    conn.commit()
+
            # === MULTI-BRANCH STEP 1: branch_id on all records ===
     for tbl in ["sales","purchases","expenses","losses","debtors","creditors","requests","submissions","alert_requests"]:
         try: conn.execute(f"ALTER TABLE {tbl} ADD COLUMN branch_id INTEGER DEFAULT 0")
@@ -462,6 +486,7 @@ def set_superadmin_password(new_pw):
 def signup():
     ref_code = request.args.get('ref', '') or request.form.get('ref_code', '')
     ref_code = str(ref_code).strip().upper()
+    if not REFERRAL_ENABLED: ref_code = ""
 
     if request.method == "POST":
         shop_name = request.form.get("shop_name", "").strip()
@@ -542,8 +567,6 @@ def signup():
             <p><b>{shop_name}</b> — {shop_type}</p>
             <p>Your <b>{trial_days} Days Free Trial</b> started today.</p>
             <p>Expires: <b>{expiry}</b></p>
-            <p>Your Referral Code: <b>{my_code}</b><br>
-            Your Link: <b>https://omeyi.onrender.com/signup?ref={my_code}</b></p>
             <p>Login with:<br>Username: <b>{owner_name}</b><br>Password: (the one you created)</p>
             <a href='/'><button class='green'>Go To Login</button></a>
         </div>""" + end()
@@ -829,7 +852,7 @@ def superadmin():
     _max_t = max([t["total"] for t in traffic_sorted], default=0) or 1
     for t in traffic_sorted:
         col="red" if (t["days_left"] if t["days_left"] is not None else 999) < 7 else "green"
-        dl_txt="No expiry" if t["days_left"] is None else str(t["days_left"])+" days left"
+        dl_txt="No expiry" if t["days_left"] is None else (f"Expired {abs(t['days_left'])} day(s) ago" if t["days_left"]<0 else str(t["days_left"])+" days left")                                                                    
         _pct = int(t["total"]*100/_max_t) if _max_t else 0
         meter+='<div class="row-card"><div><b>'+str(t["shop"]["name"])+'</b> - ('+str(t["total"])+') activities (30 days: '+str(t["act30"])+', Today: '+str(t["today_n"])+' sales, Staff: '+str(t["staff"])+') - <span style="color:'+col+';font-weight:bold">'+dl_txt+'</span><div style="background:#e2e8f0;height:10px;border-radius:6px;margin-top:6px"><div style="width:'+str(_pct)+'%;background:#16a34a;height:10px;border-radius:6px"></div></div><small>'+str(_pct)+'% of busiest shop</small></div></div>'
     shop_opts="".join([f"<option value='{s['id']}'>{s['name']} (ID {s['id']})</option>" for s in shops])
@@ -844,7 +867,7 @@ def superadmin():
             _pend_html = """<div class="card" style="border:2px solid #16a34a"><b>💸 Pending Withdrawal Requests (0)</b><p class="muted">No pending withdrawals. All clear ✅</p></div>"""
     except Exception as _e:
         _pend_html = ""
-    return STYLE+top("Super Admin","Super Admin")+_pend_html+f"""<div class="card"><b>Create Shop</b><form method="post" action="/create-shop"><label>Shop Name</label><input name="name" required><label>MD/CEO Username</label><input name="admin_user" required><label>MD/CEO Password</label><input name="admin_pass" type="password" required><label>Subscription Plan</label><select name="plan"><option value="14">14 Days Trial - FREE</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="365">Yearly (365 Days)</option></select><button>Create Shop</button></form></div><div class="card"><b>Add Staff</b><form method="post" action="/superadmin-create-user"><label>Select Shop</label><select name="shop_id">{shop_opts}</select><label>Full Name</label><input name="name" required><label>Username</label><input name="username" required><label>Password</label><input name="password" type="password" required><label>Role</label><select name="role"><option value="owner">MD/CEO</option><option value="manager">Manager</option><option value="sales">Salesperson</option><option value="operations">Operations (Sales + Manager)</option><option value="admin">Admin</option></select><button class="green">Create MD / Staff</button></form></div><div class="card"><b>Demo Shop for Marketers</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234<br><a href='/'>Go to Login</a></div><div class="card"><b>📊 Traffic Meter</b><br>{meter or 'No traffic yet.'}</div><div class="card"><table><tr><th>Shop</th><th>MD User</th><th>Sub</th><th>Traffic</th><th>Total</th><th>Days Left</th><th>Action</th></tr>{rows}</table></div><div class="card"><a href="/edit-subscription-prices"><button class="blue">⚙️ Edit Subscription Prices</button></a></div><div class="card"><a href="/subscription-payments"><button class="green">💳 Subscription Payments - Confirm Renewal</button></a></div><div class="card"><a href="/superadmin-reset-user"><button class="blue">🔑 Reset Staff Password - For Forgotten Password</button></a></div><div class="card"><a href="/superadmin-forgot-password"><button class="blue">🔑 Reset Super Admin Password</button></a></div><div class="card"><a href="/superadmin-news"><button class="green">📰 Post / Manage News</button></a></div>"""+logout_bar()+end()
+    return STYLE+top("Super Admin","Super Admin")+(_pend_html if REFERRAL_ENABLED else "")+f"""<div class="card"><b>Create Shop</b><form method="post" action="/create-shop"><label>Shop Name</label><input name="name" required><label>MD/CEO Username</label><input name="admin_user" required><label>MD/CEO Password</label><input name="admin_pass" type="password" required><label>Subscription Plan</label><select name="plan"><option value="14">14 Days Trial - FREE</option><option value="30">30 Days</option><option value="90">90 Days</option><option value="365">Yearly (365 Days)</option></select><button>Create Shop</button></form></div><div class="card"><b>Add Staff</b><form method="post" action="/superadmin-create-user"><label>Select Shop</label><select name="shop_id">{shop_opts}</select><label>Full Name</label><input name="name" required><label>Username</label><input name="username" required><label>Password</label><input name="password" type="password" required><label>Role</label><select name="role"><option value="owner">MD/CEO</option><option value="manager">Manager</option><option value="sales">Salesperson</option><option value="operations">Operations (Sales + Manager)</option><option value="admin">Admin</option></select><button class="green">Create MD / Staff</button></form></div><div class="card"><b>Demo Shop for Marketers</b><br>Shop: DEMO SHOP - For Marketers Only<br>MD: demo_md / demo1234<br>Manager: demo_manager / demo1234<br>Sales: demo_sales / demo1234<br><a href='/'>Go to Login</a></div><div class="card"><b>📊 Traffic Meter</b><br>{meter or 'No traffic yet.'}</div><div class="card"><table><tr><th>Shop</th><th>MD User</th><th>Sub</th><th>Traffic</th><th>Total</th><th>Days Left</th><th>Action</th></tr>{rows}</table></div><div class="card"><a href="/edit-subscription-prices"><button class="blue">⚙️ Edit Subscription Prices</button></a></div><div class="card"><a href="/subscription-payments"><button class="green">💳 Subscription Payments - Confirm Renewal</button></a></div><div class="card"><a href="/superadmin-reset-user"><button class="blue">🔑 Reset Staff Password - For Forgotten Password</button></a></div><div class="card"><a href="/superadmin-forgot-password"><button class="blue">🔑 Reset Super Admin Password</button></a></div><div class="card"><a href="/superadmin-news"><button class="green">📰 Post / Manage News</button></a></div>"""+logout_bar()+end()
 @app.route("/request-withdrawal", methods=["POST"])
 def request_withdrawal():
     if session.get('role')!='owner': return blocked_msg("Only MD/CEO can request withdrawal.")
@@ -1125,7 +1148,7 @@ def shop():
             try:
                 _exp=datetime.datetime.strptime(exp_str[:10], "%Y-%m-%d").date()
                 days_left=(_exp - datetime.date.today()).days
-                if datetime.date.today() > _exp:
+                if (datetime.date.today()- _exp).days > SUB_GRACE_DAYS:
                     return f"<h2 style='text-align:center;margin-top:100px'>Subscription Expired ⛔</h2><p style='text-align:center'>Shop {_sd.get('name')} subscription ended on {_exp}. Contact Superadmin to renew.</p><p style='text-align:center'><a href='/subscription'>Pay / Renew</a> | <a href='/logout'>Logout</a></p>"
                 if 0 <= days_left <= 7:
                     alert_html = f"<div style='background:#ffcccc;border:2px solid red;padding:12px;text-align:center;font-weight:bold;color:#900;margin:10px 0'>🚨 Subscription go expire in {days_left} days — Expiry: {_exp}</div>"
@@ -1149,11 +1172,24 @@ def shop():
     profit_loss=gross_profit-total_losses-total_exp
     debtors=_bf([dict(r) for r in conn.execute("SELECT * FROM debtors WHERE shop_id=? ORDER BY id DESC LIMIT 50",(sid,)).fetchall()])
     creditors=_bf([dict(r) for r in conn.execute("SELECT * FROM creditors WHERE shop_id=? ORDER BY id DESC LIMIT 50",(sid,)).fetchall()])
-    expenses=_bf([dict(r) for r in conn.execute("SELECT * FROM expenses WHERE shop_id=? ORDER BY id DESC LIMIT 30",(sid,)).fetchall()])
-    losses=_bf([dict(r) for r in conn.execute("SELECT * FROM losses WHERE shop_id=? ORDER BY id DESC LIMIT 30",(sid,)).fetchall()])
+    expenses=_bf([dict(r) for r in conn.execute("SELECT * FROM expenses WHERE shop_id=? ORDER BY id DESC",(sid,)).fetchall()])
+    losses=_bf([dict(r) for r in conn.execute("SELECT * FROM losses WHERE shop_id=? ORDER BY id DESC",(sid,)).fetchall()])
     requests_list=_bf([dict(r) for r in conn.execute("SELECT * FROM requests WHERE shop_id=? ORDER BY id DESC LIMIT 30",(sid,)).fetchall()])
     submissions=_bf([dict(r) for r in conn.execute("SELECT * FROM submissions WHERE shop_id=? ORDER BY id DESC LIMIT 50",(sid,)).fetchall()])
     alerts=_bf([dict(r) for r in conn.execute("SELECT * FROM alert_requests WHERE shop_id=? ORDER BY id DESC LIMIT 30",(sid,)).fetchall()])
+    view_period=request.args.get("view_period","day")
+    _base=parse_date(dash_date)
+    if view_period=="week":
+        _start=_base-timedelta(days=_base.weekday()); _end=_start+timedelta(days=6)
+    elif view_period=="month":
+        _start=_base.replace(day=1); _end=(_start+timedelta(days=32)).replace(day=1)-timedelta(days=1)
+    elif view_period=="all":
+        _start=datetime.date(2000,1,1); _end=datetime.date(2999,12,31)
+    else:
+        view_period="day"; _start=_end=_base
+    def _in_range(rows):
+        return [r for r in rows if str(_start) <= str(safe(r,'date') or '')[:10] <= str(_end)]
+    purch_hist=_in_range(purch); expenses=_in_range(expenses); losses=_in_range(losses)
 
     items={}
     for r in purch:
@@ -1250,7 +1286,7 @@ def shop():
     html+=logout_bar()
     if role=='owner' and shop_rec:
         html+=f"""<div class="card" style="border:2px solid #0b3d91"><div class="section" style="margin:0 0 10px">👑 MD/CEO</div><table><tr><th>Name</th><td><b>{shop_rec['name']}</b></td></tr><tr><th>Designation</th><td><b>MD/CEO</b></td></tr><tr><th>Shop Name</th><td>{shop_rec['name']}</td></tr><tr><th>Shop ID</th><td>{sid}</td></tr></table></div>"""
-    if role=='owner' and shop_rec:
+    if REFERRAL_ENABLED and role=='owner' and shop_rec:
         _my_code = safe(shop_rec, 'referral_code') or ''
         _my_link = f"{APP_URL}/signup?ref={_my_code}" if _my_code else ''
         html+=f"""<div class="card" style="border:2px solid #16a34a"><b>🎁 Your Referral Link</b><p class="muted">Share this — when a new shop signs up with it, you earn referral reward.</p><p><b>Code: {_my_code}</b><br><span style="word-break:break-all">{_my_link}</span></p><a href="{_my_link}" target="_blank"><button class="green">Share My Link</button></a> <button onclick="navigator.clipboard.writeText('{_my_link}');alert('Link copied!')">Copy Link</button></div>"""
@@ -1270,7 +1306,8 @@ def shop():
             _wd_form=f"""<form method="post" action="/request-withdrawal"><label>Amount (Available {fmt(_avail)})</label><input name="amount" type="number" step="any" max="{_avail}" required><label>Bank</label><input name="bank" required><label>Account Number</label><input name="account" required><label>Account Name</label><input name="name" required><button class="green">Request Withdrawal</button></form>"""
         else:
             _wd_form=f"<p class='muted'>Withdraw when available earnings reach N5,000. You have {fmt(_avail)} available.</p>"
-        html+=f"""<div class="card" style="border:2px solid #f59e0b"><b>💰 My Earnings</b><p>Total Earned: <b>{fmt(_total_earn)}</b> | Approved Withdrawn: {fmt(_approved_wd)} | Pending: {fmt(_pending_wd)} | <b>Available: {fmt(_avail)}</b></p><b>Who You Referred</b><table><tr><th>Shop</th><th>Plan</th><th>Status</th><th>Date</th></tr>{_ref_rows}</table><br><b>Who Paid & How Much You Earned</b><table><tr><th>Referred Shop ID</th><th>Stage</th><th>Earned</th><th>Status / Date</th></tr>{_earn_rows}</table><br><b>Withdrawal Requests</b><table><tr><th>Amount</th><th>Bank Details</th><th>Status</th><th>Date</th></tr>{_wd_rows}</table><br>{_wd_form}</div>"""
+        if REFERRAL_ENABLED:
+            html+=f"""<div class="card" style="border:2px solid #f59e0b"><b>💰 My Earnings</b><p>Total Earned: <b>{fmt(_total_earn)}</b> | Approved Withdrawn: {fmt(_approved_wd)} | Pending: {fmt(_pending_wd)} | <b>Available: {fmt(_avail)}</b></p><b>Who You Referred</b><table><tr><th>Shop</th><th>Plan</th><th>Status</th><th>Date</th></tr>{_ref_rows}</table><br><b>Who Paid & How Much You Earned</b><table><tr><th>Referred Shop ID</th><th>Stage</th><th>Earned</th><th>Status / Date</th></tr>{_earn_rows}</table><br><b>Withdrawal Requests</b><table><tr><th>Amount</th><th>Bank Details</th><th>Status</th><th>Date</th></tr>{_wd_rows}</table><br>{_wd_form}</div>"""
     except Exception as _e:
         html+=f"<div class='card'>Earnings table could not load: {_e}</div>"
 
@@ -1320,11 +1357,16 @@ def shop():
     html+="<div class='section'>📦 Stock / Inventory</div><div class='card'><table><tr><th>Item</th><th>Purchased</th><th>Sold</th><th>Remaining</th><th>Cost</th><th>Selling</th><th>Expiry</th><th>Status</th></tr>"
     for r in combined: html+=f"<tr><td><b>{r['item']}</b></td><td>{r['purch_qty']}</td><td>{r['sales_qty']}</td><td><b>{r['remaining']}</b></td><td>{fmt(r['cost_price'])}</td><td>{fmt(r['selling_price'])}</td><td>{r['expiry_date'] or '-'}</td><td>{r['status']}</td></tr>"
     html+="</table></div>"
+    html+=f"<div class='section'>🧾 Purchase History</div><div class='card'><p><b>Showing:</b> {_start} to {_end}</p><p><a href='/shop?dash_date={dash_date}&view_period=day'><button class='small'>Daily</button></a> <a href='/shop?dash_date={dash_date}&view_period=week'><button class='small'>Weekly</button></a> <a href='/shop?dash_date={dash_date}&view_period=month'><button class='small'>Monthly</button></a> <a href='/shop?dash_date={dash_date}&view_period=all'><button class='small'>All Time</button></a></p><table><tr><th>Item</th><th>Qty</th><th>Cost</th><th>Total</th><th>Date</th><th>By</th></tr>"
+    for r in sorted(purch_hist, key=lambda x: int(safe(x,'id') or 0), reverse=True):
+        html+=f"<tr><td><b>{r['item']}</b></td><td>{r['qty']}</td><td>{fmt(safe(r,'cost_price'))}</td><td>{fmt(safe(r,'total'))}</td><td>{r['date']}</td><td>{r['created_by']}</td></tr>"
+    html+="</table></div>"
     if role=='admin':
         opts="".join([f"<option value='{r['item']}' data-price='{r['selling_price']}'>{r['item']} - Available {r['remaining']} - {fmt(r['selling_price'])}</option>" for r in combined if r['remaining']>0])
         html+=f"""<div class="section">🛒 Add Sale - Admin Only</div><div class="card"><form method="post" action="/sell"><label>🔍 Search Product (type name)</label><input type="text" id="saleSearch2" placeholder="Type product name..." oninput="filterSaleItems2(this.value)"><label>Item</label><select name="item" id="saleItemSelect2" onchange="autoSalePrice2()">{opts}</select><div class="grid2"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Selling Price (₦) — auto-filled, you can edit</label><input name="price" id="salePriceInput2" type="number" step="any" required></div></div><label>Or new item</label><input name="item_new"><button class="green">ADD SALE</button></form><script>function filterSaleItems2(q){{var s=document.getElementById('saleItemSelect2');q=(q||'').toLowerCase();for(var i=0;i<s.options.length;i++){{var o=s.options[i];o.style.display=o.text.toLowerCase().includes(q)?'':'none';}}var first=null;for(var j=0;j<s.options.length;j++){{if(s.options[j].style.display!=='none'){{first=s.options[j];break;}}}}if(first){{s.value=first.value;autoSalePrice2();}}}}function autoSalePrice2(){{var s=document.getElementById('saleItemSelect2');var p=document.getElementById('salePriceInput2');if(s&&s.selectedOptions[0]){{p.value=s.selectedOptions[0].getAttribute('data-price')||'';}}}}autoSalePrice2();</script></div>"""
     if role in ['manager','admin']:
-        html+="""<div class="section">➕ Add Purchases<div class="card"><form method="post" action="/add_purchase"><label>Item Name</label><input name="item" required><div class="grid3"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Cost Price</label><input name="cost_price" type="number" step="any" required></div><div><label>Selling Price</label><input name="selling_price" type="number" step="any" required></div></div><div class="grid3"><div><label>Expiry Date</label><input name="expiry_date" type="date"></div><div><label>Min Stock</label><input name="min_stock" type="number" step="any" value="0"></div><div><label>Max Stock</label><input name="max_stock" type="number" step="any" value="0"></div></div><button class="orange">ADD PURCHASE</button></form></div>"""
+        html+="""<div class="section">➕ Add Purchases<div class="card"><form method="post" action="/add_purchase" enctype="multipart/form-data"><label>Item Name</label><input name="item" required><div class="grid3"><div><label>Qty</label><input name="qty" type="number" step="any" required></div><div><label>Cost Price</label><input name="cost_price" type="number" step="any" required></div><div><label>Selling Price</label><input name="selling_price" type="number" step="any" required></div></div><div class="grid3"><div><label>Expiry Date</label><input name="expiry_date" type="date"></div><div><label>Min Stock</label><input name="min_stock" type="number" step="any" value="0"></div><div><label>Max Stock</label><input name="max_stock" type="number" step="any" value="0"></div></div><label>Receipt (optional)</label><input type="file" name="receipt" accept="image/*,.pdf"><button class="orange">ADD PURCHASE</button></form></div>"""
+        html+="<div class='section'>📥 Bulk Upload Stock / Purchases</div><div class='card'><p>Upload Excel (.xlsx) or CSV with columns: <b>Item, Qty, Cost Price, Selling Price, Expiry Date, Min Stock, Max Stock</b></p><p><a href='/bulk_purchase_template'>⬇️ Download Template (CSV)</a></p><form method='post' action='/bulk_purchase_preview' enctype='multipart/form-data'><label>Choose Excel or CSV File</label><input type='file' name='bulk_file' accept='.csv,.xlsx' required><button class='green'>Preview Upload</button></form></div>"
     if role in ['manager','admin','owner']:
         html+="<div class='section'>👥 Debtors </div><div class='card'>"
         if role=='admin': html+=f"""<form method="post" action="/add_debtor_admin"><label>Customer Name</label><input name="name" required><label>Amount (₦)</label><input name="amount" type="number" step="any" required><label>Phone</label><input name="phone"><label>Item</label><input name="item"><label>Reason</label><select name="reason">{dr_opts}</select><label>Timeline</label><select name="timeframe">{tl_opts}</select><button>Add Debtor (Admin)</button></form><hr>"""
@@ -1513,7 +1555,78 @@ def add_purchase():
     if not request.form.get("item") or qty<=0: return "Fill item & qty <a href='/shop'>Go Back</a>"
     conn.execute("INSERT INTO purchases (shop_id, branch_id, item, qty, price, cost_price, selling_price, total, expiry_date, min_stock, max_stock, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),request.form.get("item"),qty,cp,cp,sp,qty*cp,request.form.get("expiry_date",""),_f(request.form.get("min_stock")),_f(request.form.get("max_stock")),session.get('username'),session.get('role'),today_str())); conn.commit()
     last=conn.execute("SELECT id FROM purchases WHERE shop_id=? ORDER BY id DESC LIMIT 1",(session.get('shop_id'),)).fetchone(); nid=last["id"] if last else 0
+    rf=request.files.get("receipt"); conn.execute("UPDATE purchases SET receipt_name=?,receipt_type=?,receipt_data=? WHERE id=(SELECT MAX(id) FROM purchases)",(rf.filename,rf.mimetype,base64.b64encode(rf.read()).decode())) if rf and rf.filename else None; conn.commit()
     return STYLE+top("Purchase Added","")+f"<div class='card'><h3>✅ Purchase Added</h3><a href='/purchase-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Purchase)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
+
+@app.route("/bulk_purchase_template")
+def bulk_purchase_template():
+    data="Item,Qty,Cost Price,Selling Price,Expiry Date,Min Stock,Max Stock\nExample Soap,24,500,700,2027-12-31,5,100\n"
+    return Response(data,mimetype="text/csv",headers={"Content-Disposition":"attachment; filename=stock_upload_template.csv"})
+
+def _bulk_rows_from_file(f):
+    name=(f.filename or "").lower(); raw=f.read(); rows=[]
+    if name.endswith(".xlsx"):
+        try:
+            from openpyxl import load_workbook
+        except:
+            return None,"Excel reader not available on server. Please save as CSV and upload again."
+        wb=load_workbook(io.BytesIO(raw),data_only=True); ws=wb.active
+        vals=list(ws.iter_rows(values_only=True))
+        if not vals: return [],""
+        head=[str(c or "").strip().lower() for c in vals[0]]
+        for r in vals[1:]: rows.append(dict(zip(head,r)))
+        return rows,""
+    text=raw.decode("utf-8-sig",errors="ignore")
+    for r in csv.DictReader(io.StringIO(text)):
+        rows.append({str(k or "").strip().lower():v for k,v in r.items()})
+    return rows,""
+
+def _bulk_pick(r,*names):
+    for n in names:
+        if r.get(n) not in (None,""): return r.get(n)
+    return ""
+
+@app.route("/bulk_purchase_preview",methods=["POST"])
+def bulk_purchase_preview():
+    if session.get('role') not in ['manager','admin']: return blocked_msg("MD cannot add purchase.")
+    f=request.files.get("bulk_file")
+    if not f or not f.filename: return "Choose a file <a href='/shop'>Go Back</a>"
+    rows,err=_bulk_rows_from_file(f)
+    if err: return err+" <a href='/shop'>Go Back</a>"
+    conn=get_db()
+    existing=[dict(r) for r in conn.execute("SELECT item,qty,cost_price FROM purchases WHERE shop_id=? AND date LIKE ?",(session.get('shop_id'),today_str()[:10]+"%")).fetchall()]
+    html=STYLE+top("Preview Bulk Upload","Check before saving, nothing is saved yet")
+    html+="<div class='card'><form method='post' action='/bulk_purchase_confirm'><table><tr><th>Include</th><th>Item</th><th>Qty</th><th>Cost</th><th>Selling</th><th>Expiry</th><th>Min</th><th>Max</th><th>Status</th></tr>"
+    n=0
+    for r in rows:
+        item=str(_bulk_pick(r,"item","item name","product","product name") or "").strip()
+        qty=_f(_bulk_pick(r,"qty","quantity")); cp=_f(_bulk_pick(r,"cost price","cost","cost_price")); sp=_f(_bulk_pick(r,"selling price","selling","selling_price","price"))
+        expiry=str(_bulk_pick(r,"expiry date","expiry","expiry_date") or "")[:10]
+        mn=_f(_bulk_pick(r,"min stock","min_stock","min")); mx=_f(_bulk_pick(r,"max stock","max_stock","max"))
+        if not item or qty<=0: continue
+        dup=any(str(e["item"]).strip().lower()==item.lower() and _f(e["qty"])==qty and _f(e["cost_price"])==cp for e in existing)
+        status="Duplicate today" if dup else "New"; chk="" if dup else "checked"
+        html+=f"<tr><td><input type='checkbox' name='include' value='{n}' {chk}></td><td>{item}</td><td>{qty}</td><td>{fmt(cp)}</td><td>{fmt(sp)}</td><td>{expiry}</td><td>{mn}</td><td>{mx}</td><td>{status}</td></tr>"        
+        html+=f"<input type='hidden' name='item' value=\"{item}\"><input type='hidden' name='qty' value='{qty}'><input type='hidden' name='cost_price' value='{cp}'><input type='hidden' name='selling_price' value='{sp}'><input type='hidden' name='expiry_date' value='{expiry}'><input type='hidden' name='min_stock' value='{mn}'><input type='hidden' name='max_stock' value='{mx}'>"
+        n+=1
+    if n==0: return "No valid rows found. Check Item and Qty columns. <a href='/shop'>Go Back</a>"
+    html+=f"</table><p><b>{n} items ready.</b> Untick any you do not want.</p><button class='green'>✅ Confirm and Add to Stock</button></form><br><a href='/shop'>Cancel</a></div>"
+    return html+end()
+
+@app.route("/bulk_purchase_confirm",methods=["POST"])
+def bulk_purchase_confirm():
+    if session.get('role') not in ['manager','admin']: return blocked_msg("MD cannot add purchase.")
+    conn=get_db(); inc=[int(x) for x in request.form.getlist("include")]
+    items=request.form.getlist("item"); qtys=request.form.getlist("qty"); cps=request.form.getlist("cost_price"); sps=request.form.getlist("selling_price")
+    exps=request.form.getlist("expiry_date"); mns=request.form.getlist("min_stock"); mxs=request.form.getlist("max_stock")
+    added=0
+    for i in inc:
+        qty=_f(qtys[i]); cp=_f(cps[i]); sp=_f(sps[i])
+        if not items[i] or qty<=0: continue
+        conn.execute("INSERT INTO purchases (shop_id, branch_id, item, qty, price, cost_price, selling_price, total, expiry_date, min_stock, max_stock, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),items[i],qty,cp,cp,sp,qty*cp,exps[i],_f(mns[i]),_f(mxs[i]),session.get('username'),session.get('role'),today_str()))
+        added+=1
+    conn.commit()
+    return STYLE+top("Bulk Upload Done","")+f"<div class='card'><h3>✅ {added} items added to stock</h3><a href='/shop'>Go Back to Dashboard</a></div>"+end()
 
 @app.route("/add_debtor", methods=["POST"])
 def add_debtor():
@@ -1521,6 +1634,11 @@ def add_debtor():
     conn=get_db(); conn.execute("INSERT INTO debtors (shop_id, branch_id, name, amount, phone, item, reason, status, timeframe, paid_amount, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),request.form.get("name"),_f(request.form.get("amount")),request.form.get("phone",""),request.form.get("item",""),request.form.get("reason",""),"Owing",request.form.get("timeframe",""),0,session.get('username'),session.get('role'),today_str())); conn.commit()
     last=conn.execute("SELECT id FROM debtors WHERE shop_id=? ORDER BY id DESC LIMIT 1",(session.get('shop_id'),)).fetchone(); nid=last["id"] if last else 0
     return STYLE+top("Debtor Added","")+f"<div class='card'><h3>✅ Debtor Added</h3><a href='/debtor-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Debtor)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
+
+@app.route("/receipt/<int:pid>")
+def receipt(pid):
+    conn=get_db(); r=conn.execute("SELECT receipt_name,receipt_type,receipt_data FROM purchases WHERE id=? AND shop_id=?",(pid,session.get("shop_id"))).fetchone()
+    return Response(base64.b64decode(r["receipt_data"]),mimetype=r["receipt_type"]) if r and r["receipt_data"] else "No receipt"
 
 @app.route("/add_debtor_admin", methods=["POST"])
 def add_debtor_admin():
@@ -2211,4 +2329,3 @@ def shop_restore_backup():
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
     app.run(host="0.0.0.0", port=port, debug=(os.environ.get("PORT") is None))
-
