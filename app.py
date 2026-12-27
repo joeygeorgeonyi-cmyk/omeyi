@@ -230,6 +230,15 @@ def notify_connect(title,body):
         req=urllib.request.Request("https://bilmykkgyhjryfbvzdrc.supabase.co.supabase.co/rest/v1/app_notifications",data=data,headers={"apikey":SB_KEY,"Authorization":"Bearer "+SB_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},method="POST")
         urllib.request.urlopen(req,timeout=5)
     except: pass
+@app.route("/test_notify")
+def test_notify():
+    try:
+        data=json.dumps({"source":"Shop","title":"Test","body":"hello"}).encode()
+        req=urllib.request.Request("https://bilmykkgyhjryfbvzdrc.supabase.co/rest/v1/app_notifications",data=data,headers={"apikey":SB_KEY,"Authorization":"Bearer "+SB_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},method="POST")
+        r=urllib.request.urlopen(req,timeout=5)
+        return "OK "+str(r.status)
+    except Exception as e:
+        return "ERROR "+str(e)+" "+e.read().decode() if hasattr(e,"read") else "ERROR "+str(e)
 def shop_contacts(sid):
     conn=get_db()
     try:
