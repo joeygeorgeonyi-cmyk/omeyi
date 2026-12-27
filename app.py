@@ -1,6 +1,6 @@
 from flask import Flask, request, redirect, session, send_file, Response
 import json, io, csv, base64
-import datetime, os, sqlite3, urllib.parse, hashlib, secrets
+import datetime, os, sqlite3, urllib.parse, urllib.request, hashlib, secrets
 from datetime import date, timedelta
 try:	
     import psycopg2, psycopg2.extras
@@ -223,7 +223,13 @@ def wa_link(phone,msg):
     phone="".join([c for c in str(phone or "") if c.isdigit()])
     if phone.startswith("0"): phone="234"+phone[1:]
     return f"https://wa.me/{phone}?text={urllib.parse.quote(msg)}"
-
+SB_KEY="sb_publishable_pgPJp0gze28AL-LCahY2og_dDas8MZs"
+def notify_connect(title,body):
+    try:
+        data=json.dumps({"source":"Shop","title":title,"body":body}).encode()
+        req=urllib.request.Request("https://hslazxmgwwsajjyjlknr.supabase.co/rest/v1/app_notifications",data=data,headers={"apikey":SB_KEY,"Authorization":"Bearer "+SB_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},method="POST")
+        urllib.request.urlopen(req,timeout=5)
+    except: pass
 def shop_contacts(sid):
     conn=get_db()
     try:
@@ -1546,6 +1552,7 @@ def sell():
     except: pass
     conn.execute("INSERT INTO sales (shop_id, branch_id, item, qty, price, cost_price, selling_price, total, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),item,qty,price,cp,price,total,session.get('username'),session.get('role'),today_str())); conn.commit()
     last=conn.execute("SELECT id FROM sales WHERE shop_id=? ORDER BY id DESC LIMIT 1",(session.get('shop_id'),)).fetchone(); nid=last["id"] if last else 0
+    notify_connect("New Sale", f"{item} x{qty} = {fmt(total)}")
     return STYLE+top("Sale Added","")+f"<div class='card'><h3>✅ Sale Added: {item} x{qty} = {fmt(total)}</h3><a href='/sale-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Sale)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
 
 @app.route("/add_purchase", methods=["POST"])
