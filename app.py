@@ -1551,7 +1551,7 @@ def sell():
     qty=_f(request.form.get("qty")); price=_f(request.form.get("price"))
     if not item or qty<=0 or price<=0: return "Fill item, qty & price correctly <a href='/shop'>Go Back</a>"
     remain=stock_remaining(session.get('shop_id'), item)
-    if remain<=0: return STYLE+top("Out of Stock","")+f"<div class='card'><h3>⛔ OUT OF STOCK</h3><p>{item} is finished.</p><a href='/shop'>Go Back</a></div>"+end()
+    
     if qty>remain: return STYLE+top("Not Enough Stock","")+f"<div class='card'><h3>⛔ NOT ENOUGH</h3><p>Only {remain} remain.</p><a href='/shop'>Go Back</a></div>"+end()
     conn=get_db(); total=qty*price
     cp=0
@@ -1560,7 +1560,7 @@ def sell():
         if pr: cp=float(safe(pr,'cost_price') or 0)
     except: pass
     conn.execute("INSERT INTO sales (shop_id, branch_id, item, qty, price, cost_price, selling_price, total, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),item,qty,price,cp,price,total,session.get('username'),session.get('role'),today_str())); conn.commit()
-        notify_connect("New Sale", "hello")
+    
     notify_connect("New Sale", f"{item} x{qty} = {fmt(total)}")
     return STYLE+top("Sale Added V2","")+f"<div class='card'><h3>✅ Sale Added: {item} x{qty} = {fmt(total)}</h3><a href='/sale-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Sale)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
 
