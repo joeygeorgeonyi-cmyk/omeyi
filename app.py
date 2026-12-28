@@ -1561,7 +1561,7 @@ def sell():
         if pr: cp=float(safe(pr,'cost_price') or 0)
     except: pass
     conn.execute("INSERT INTO sales (shop_id, branch_id, item, qty, price, cost_price, selling_price, total, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),item,qty,price,cp,price,total,session.get('username'),session.get('role'),today_str())); conn.commit()
-    nid=conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    last=conn.execute("SELECT id FROM sales WHERE shop_id=? ORDER BY id DESC LIMIT 1",(session.get('shop_id'),)).fetchone(); nid=last["id"] if last else 0
     notify_connect("New Sale", f"{item} x{qty} = {fmt(total)}")
     return STYLE+top("Sale Added V2","")+f"<div class='card'><h3>✅ Sale Added: {item} x{qty} = {fmt(total)}</h3><a href='/sale-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Sale)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
 
