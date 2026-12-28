@@ -227,7 +227,7 @@ def wa_link(phone,msg):
 SB_KEY="sb_publishable_pgPJp0gze28AL-LCahY2og_dDas8MZs"
 def notify_connect(title,body):
     try:
-        data=json.dumps({"source":"Shop","title":title,"body":body}).encode()
+        data=json.dumps({"source":"Shop","title":title,"body":body,"shop_id":str(session.get("shop_id") or "")}).encode()        
         req=urllib.request.Request("https://bilmykkgyhjryfbvzdrc.supabase.co/rest/v1/app_notifications",data=data,headers={"apikey":SB_KEY,"Authorization":"Bearer "+SB_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},method="POST")        
         urllib.request.urlopen(req,timeout=5)
     except: pass
