@@ -1266,7 +1266,7 @@ def shop():
         conn.execute("CREATE TABLE IF NOT EXISTS sent_alerts2 (k TEXT PRIMARY KEY)")
         for a in auto_alerts:
             k=today_str()[:10]+"|"+a
-            cur=conn.execute("INSERT OR IGNORE INTO sent_alerts2 (k) VALUES (?)",(k,))
+            cur=conn.execute("INSERT INTO sent_alerts2 (k) VALUES (?) ON CONFLICT (k) DO NOTHING",(k,))
             if cur.rowcount: notify_connect("Stock / Expiry Alert", a)
         conn.commit()
     except Exception as e: auto_alerts.append(f"ALERT SEND ERROR: {e}")
