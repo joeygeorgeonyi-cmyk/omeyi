@@ -1266,10 +1266,11 @@ def shop():
         conn.execute("CREATE TABLE IF NOT EXISTS sent_alerts2 (k TEXT PRIMARY KEY)")
         for a in auto_alerts:
             k=today_str()[:10]+"|"+a
-            cur=conn.execute("INSERT INTO sent_alerts2 (k) VALUES (?) ON CONFLICT (k) DO NOTHING",(k,))
-            if cur.rowcount: notify_connect("Stock / Expiry Alert", a)
+            if not conn.execute("SELECT k FROM sent_alerts2 WHERE k=?",(k,)).fetchone():
+                conn.execute("INSERT INTO sent_alerts2 (k) VALUES (?)",(k,))
+                notify_connect("Stock / Expiry Alert", a)
         conn.commit()
-    except Exception as e: auto_alerts.append(f"ALERT SEND ERROR: {e}")
+    except Exception as e: auto_alerts.append(f"ALERT SEND ERROR: {e}")    
     tl_opts="".join([f"<option>{t}</option>" for t in TIMELINES])
     dr_opts="".join([f"<option>{t}</option>" for t in DEBTOR_REASONS])
     lr_opts="".join([f"<option>{t}</option>" for t in LOSS_REASONS])
