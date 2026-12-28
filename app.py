@@ -2354,7 +2354,25 @@ def shop_restore_backup():
             return f"Restore failed: {e}"
     return "<div style='font-family:system-ui;padding:20px'><h2>📤 Restore Shop Backup</h2><p>Choose the shop_backup_...json file you downloaded from your Backup link.</p><form method='post' enctype='multipart/form-data'><input type='file' name='backup_file' accept='.json' required><br><br><button style='background:#dc2626;color:#fff;padding:12px 20px;border:0;border-radius:8px;font-weight:700'>Restore Backup</button></form></div>"
 # ===== END SHOP BACKUP =====  
-
+@app.route('/connect-login', methods=['POST','OPTIONS'])
+def connect_login():
+    cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'POST,OPTIONS'}
+    if request.method=='OPTIONS': return ('',204,cors)
+    d=request.get_json(silent=True) or {}
+    phone=''.join(c for c in str(d.get('phone','')) if c.isdigit())
+    pw=str(d.get('password',''))
+    variants={phone}
+    if phone.startswith('234'): variants.add('0'+phone[3:])
+    if phone.startswith('0'): variants.add('234'+phone[1:])
+    conn=get_db()
+    for v in variants:
+        s=conn.execute("SELECT * FROM shops WHERE phone=?",(v,)).fetchone()
+        if not s:
+            r=conn.execute("SELECT shop_id FROM shop_settings WHERE md_phone=?",(v,)).fetchone()
+            if r: s=conn.execute("SELECT * FROM shops WHERE id=?",(r['shop_id'],)).fetchone()
+        if s and check_pw(pw, safe(s,'admin_pass')):
+            return (json.dumps({'ok':True,'shop_id':str(s['id']),'shop_name':s['name'],'md_name':s['admin_user']}),200,{**cors,'Content-Type':'application/json'})
+    return (json.dumps({'ok':False}),401,{**cors,'Content-Type':'application/json'})
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
     app.run(host="0.0.0.0", port=port, debug=(os.environ.get("PORT") is None))
