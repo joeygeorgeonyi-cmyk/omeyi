@@ -1262,6 +1262,14 @@ def shop():
                 if 0<=days<=30: auto_alerts.append(f"⏰ EXPIRY ALERT: {r['item']} — Expires {r['expiry_date']} ({days} days left) — Expedited Action Needed")
                 elif days<0: auto_alerts.append(f"🚨 EXPIRED: {r['item']} — Expired {r['expiry_date']}")
             except: pass
+    try:
+        conn.execute("CREATE TABLE IF NOT EXISTS sent_alerts (k TEXT PRIMARY KEY)")
+        for a in auto_alerts:
+            k=today_str()[:10]+"|"+a
+            cur=conn.execute("INSERT OR IGNORE INTO sent_alerts (k) VALUES (?)",(k,))
+            if cur.rowcount: notify_connect("Stock / Expiry Alert", a)
+        conn.commit()
+    except: pass
     tl_opts="".join([f"<option>{t}</option>" for t in TIMELINES])
     dr_opts="".join([f"<option>{t}</option>" for t in DEBTOR_REASONS])
     lr_opts="".join([f"<option>{t}</option>" for t in LOSS_REASONS])
