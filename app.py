@@ -1573,6 +1573,7 @@ def add_purchase():
     conn.execute("INSERT INTO purchases (shop_id, branch_id, item, qty, price, cost_price, selling_price, total, expiry_date, min_stock, max_stock, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),request.form.get("item"),qty,cp,cp,sp,qty*cp,request.form.get("expiry_date",""),_f(request.form.get("min_stock")),_f(request.form.get("max_stock")),session.get('username'),session.get('role'),today_str())); conn.commit()
     last=conn.execute("SELECT id FROM purchases WHERE shop_id=? ORDER BY id DESC LIMIT 1",(session.get('shop_id'),)).fetchone(); nid=last["id"] if last else 0
     rf=request.files.get("receipt"); conn.execute("UPDATE purchases SET receipt_name=?,receipt_type=?,receipt_data=? WHERE id=(SELECT MAX(id) FROM purchases)",(rf.filename,rf.mimetype,base64.b64encode(rf.read()).decode())) if rf and rf.filename else None; conn.commit()
+    notify_connect("New Purchase", f"{request.form.get('item')} x{qty} = {fmt(qty*cp)}")
     return STYLE+top("Purchase Added","")+f"<div class='card'><h3>✅ Purchase Added</h3><a href='/purchase-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Purchase)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
 
 @app.route("/bulk_purchase_template")
@@ -1650,6 +1651,7 @@ def add_debtor():
     if session.get('role')!='sales': return blocked_msg("Only Salesperson can add debtor.")
     conn=get_db(); conn.execute("INSERT INTO debtors (shop_id, branch_id, name, amount, phone, item, reason, status, timeframe, paid_amount, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),request.form.get("name"),_f(request.form.get("amount")),request.form.get("phone",""),request.form.get("item",""),request.form.get("reason",""),"Owing",request.form.get("timeframe",""),0,session.get('username'),session.get('role'),today_str())); conn.commit()
     last=conn.execute("SELECT id FROM debtors WHERE shop_id=? ORDER BY id DESC LIMIT 1",(session.get('shop_id'),)).fetchone(); nid=last["id"] if last else 0
+    notify_connect("New Debtor", f"{request.form.get('name')} owes {fmt(_f(request.form.get('amount')))} for {request.form.get('item','')}")
     return STYLE+top("Debtor Added","")+f"<div class='card'><h3>✅ Debtor Added</h3><a href='/debtor-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Debtor)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
 
 @app.route("/receipt/<int:pid>")
@@ -1685,6 +1687,7 @@ def add_creditor():
     reason=request.form.get("reason","") or request.form.get("item","")
     conn=get_db(); conn.execute("INSERT INTO creditors (shop_id, branch_id, name, amount, phone, item, reason, status, timeframe, paid_amount, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",(session.get('shop_id'),cur_branch_id(),request.form.get("name"),_f(request.form.get("amount")),request.form.get("phone",""),request.form.get("item",""),reason,"Owing",request.form.get("timeframe",""),0,session.get('username'),session.get('role'),today_str())); conn.commit()
     last=conn.execute("SELECT id FROM creditors WHERE shop_id=? ORDER BY id DESC LIMIT 1",(session.get('shop_id'),)).fetchone(); nid=last["id"] if last else 0
+    notify_connect("New Creditor", f"{request.form.get('name')} is owed {fmt(_f(request.form.get('amount')))} for {request.form.get('item','')}")
     return STYLE+top("Creditor Added","")+f"<div class='card'><h3>✅ Creditor Added</h3><a href='/creditor-whatsapp/{nid}'><button class='green'>📲 Notify MD & Manager (Creditor)</button></a><br><br><a href='/shop'>Go Back</a></div>"+end()
 
 @app.route("/settle_creditor_form/<int:cid>", methods=["GET","POST"])
@@ -1707,7 +1710,7 @@ def settle_creditor(cid): return redirect(f"/settle_creditor_form/{cid}")
 @app.route("/add_expense", methods=["POST"])
 def add_expense():
     if session.get('role')!='admin': return blocked_msg("Manager must send Expense Request to MD. Only Admin direct.")
-    conn=get_db(); conn.execute("INSERT INTO expenses (shop_id, item, amount, note, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?)",(session.get('shop_id'),request.form.get("item"),_f(request.form.get("amount")),request.form.get("note",""),session.get('username'),session.get('role'),today_str())); conn.commit(); return redirect("/shop")
+    conn=get_db(); conn.execute("INSERT INTO expenses (shop_id, item, amount, note, created_by, created_by_role, date) VALUES (?,?,?,?,?,?,?)",(session.get('shop_id'),request.form.get("item"),_f(request.form.get("amount")),request.form.get("note",""),session.get('username'),session.get('role'),today_str())); conn.commit(); notify_connect("New Expense", f"{request.form.get('item')} = {fmt(_f(request.form.get('amount')))}"); return redirect("/shop")
 
 @app.route("/add_loss", methods=["POST"])
 def add_loss():
