@@ -234,7 +234,7 @@ def notify_connect(title,body):
 @app.route("/test_notify")
 def test_notify():
     try:
-        data=json.dumps({"source":"Shop","title":"Test","body":"hello"}).encode()
+        data=json.dumps({"source":"Shop","title":"Test","body":"hello","shop_id":str(session.get("shop_id") or "")}).encode()        
         req=urllib.request.Request("https://bilmykkgyhjryfbvzdrc.supabase.co/rest/v1/app_notifications",data=data,headers={"apikey":SB_KEY,"Authorization":"Bearer "+SB_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},method="POST")
         r=urllib.request.urlopen(req,timeout=5)
         return "OK "+str(r.status)
