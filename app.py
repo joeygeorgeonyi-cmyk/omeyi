@@ -6,6 +6,7 @@ try:
     import psycopg2, psycopg2.extras
 except: psycopg2 = None
 app = Flask(__name__)
+from shop_smart import smart_test
 
 @app.route('/logo.jpg')
 def logo():
