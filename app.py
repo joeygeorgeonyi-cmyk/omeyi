@@ -6,9 +6,10 @@ try:
     import psycopg2, psycopg2.extras
 except: psycopg2 = None
 app = Flask(__name__)
-from shop_smart import smart_test, smart_schema
+from shop_smart import smart_test, smart_schema, smart_profile
 app.add_url_rule("/smart-test", view_func=smart_test)
 app.add_url_rule("/smart-schema", view_func=smart_schema)
+app.add_url_rule("/smart-profile", view_func=smart_profile, methods=["GET", "POST"])
 @app.route('/logo.jpg')
 def logo():
     return send_file('IMG-20261203-WA4288.jpg', mimetype='image/jpeg')
