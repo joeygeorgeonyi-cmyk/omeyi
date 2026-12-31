@@ -7,6 +7,7 @@ try:
 except: psycopg2 = None
 app = Flask(__name__)
 from shop_smart import smart_test
+app.add_url_rule("/smart-test", view_func=smart_test)
 
 @app.route('/logo.jpg')
 def logo():
