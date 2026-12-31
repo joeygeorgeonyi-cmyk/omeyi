@@ -45,14 +45,13 @@ def smart_profile():
         cur.execute("SELECT * FROM users WHERE username=%s AND shop_id=%s", who)
         user = cur.fetchone()
     con.close()
-    inputs = "".join(
-        f"<label>{label}<br><input type='{typ}' name='{col}' value='{html.escape(user.get(col) or '', quote=True)}' style='width:100%;padding:12px;font-size:18px;margin:6px 0 16px'></label>"
-        for col, label, typ in FIELDS)
-    return f"""<meta name=viewport content='width=device-width,initial-scale=1'>
-    <div style='font-family:sans-serif;max-width:520px;margin:auto;padding:20px'>
-    <h2>My Profile</h2>
-    <p><b>{html.escape(user.get('name') or '')}</b> ({html.escape(user.get('username') or '')})<br>Role: {html.escape(user.get('role') or '')}</p>
-    {msg}
-    <form method=post>{inputs}
-    <button style='width:100%;padding:14px;font-size:18px'>Save my details</button></form>
-    <p><a href='/shop'>Back to dashboard</a></p>
+    inputs = "".join(f"<label>{label}<br><input type='{typ}' name='{col}' value='{html.escape(user.get(col) or '', quote=True)}' style='width:100%;padding:12px;font-size:18px;margin:6px 0 16px'></label>" for col, label, typ in FIELDS)
+    page = "<meta name=viewport content='width=device-width,initial-scale=1'>"
+    page += "<div style='font-family:sans-serif;max-width:520px;margin:auto;padding:20px'>"
+    page += "<h2>My Profile</h2>"
+    page += f"<p><b>{html.escape(user.get('name') or '')}</b> ({html.escape(user.get('username') or '')})<br>Role: {html.escape(user.get('role') or '')}</p>"
+    page += msg
+    page += f"<form method=post>{inputs}"
+    page += "<button style='width:100%;padding:14px;font-size:18px'>Save my details</button></form>"
+    page += "<p><a href='/shop'>Back to dashboard</a></p></div>"
+    return page
