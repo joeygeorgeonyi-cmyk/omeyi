@@ -55,4 +55,4 @@ def smart_profile():
     {msg}
     <form method=post>{inputs}
     <button style='width:100%;padding:14px;font-size:18px'>Save my details</button></form>
-    <p><a href='/dashboard'>Back to dashboard</a></p></div>"""
+    <p><a href='/shop'>Back to dashboard</a></p>
