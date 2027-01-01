@@ -2711,6 +2711,31 @@ def connect_stats_button(resp):
         pass
     return resp
 # ===== END CONNECT STATS BUTTON =====
+# ===== SHOP TYPES (SUPERADMIN) =====
+SHOP_TYPES=["Chemists/Pharmacies","Supermarkets & Mini Marts","Beer Parlors/Gardens & Drinking Joints","Spare Parts & Auto Dealers","Boutiques & Beauty Shops","Electronics Shops","General Merchandise Shops","Provision Stores"]
+
+@app.route('/shop-types',methods=['GET','POST'])
+def shop_types():
+    if session.get('role')!='superadmin':
+        return redirect('/login')
+    conn=get_db()
+    conn.execute("ALTER TABLE shops ADD COLUMN IF NOT EXISTS shop_type TEXT")
+    conn.commit()
+    if request.method=='POST':
+        conn.execute("UPDATE shops SET shop_type=? WHERE id=?",(request.form.get('shop_type'),request.form.get('shop_id')))
+        conn.commit()
+        return redirect('/shop-types')
+    shops=conn.execute("SELECT id,name,shop_type FROM shops ORDER BY name").fetchall()
+    html="<h2>🏪 Shop Types</h2>"
+    for s in shops:
+        opts="".join("<option"+(" selected" if s['shop_type']==t else "")+">"+t+"</option>" for t in SHOP_TYPES)
+        html+=("<form method='post' style='margin:10px 0'><b>"+str(s['name'])+"</b> "
+               "<input type='hidden' name='shop_id' value='"+str(s['id'])+"'>"
+               "<select name='shop_type'><option value=''>-- Select type --</option>"+opts+"</select> "
+               "<button>Save</button></form>")
+    html+="<p><a href='/superadmin'>Back</a></p>"
+    return html
+# ===== END SHOP TYPES =====
 
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
