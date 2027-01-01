@@ -2377,6 +2377,8 @@ def shop_restore_backup():
     return "<div style='font-family:system-ui;padding:20px'><h2>📤 Restore Shop Backup</h2><p>Choose the shop_backup_...json file you downloaded from your Backup link.</p><form method='post' enctype='multipart/form-data'><input type='file' name='backup_file' accept='.json' required><br><br><button style='background:#dc2626;color:#fff;padding:12px 20px;border:0;border-radius:8px;font-weight:700'>Restore Backup</button></form></div>"
 # ===== A1: ALERTS & CONNECT CONTACTS =====
 @app.route("/alerts-contacts")
+# ===== A1+A2: ALERTS & CONNECT CONTACTS =====
+@app.route("/alerts-contacts", methods=["GET", "POST"])
 def alerts_contacts():
     if not session.get("shop_id"):
         return redirect("/")
@@ -2392,6 +2394,19 @@ def alerts_contacts():
         except:
             pass
     sid = session.get("shop_id")
+    msg = ""
+    if request.method == "POST":
+        uid = request.form.get("user_id")
+        phone = request.form.get("phone", "").strip()
+        alert_phone = request.form.get("alert_phone", "").strip()
+        u = conn.execute("SELECT * FROM users WHERE id=? AND shop_id=?", (uid, sid)).fetchone()
+        if u and u["role"] in ["owner", "manager"] and not phone:
+            msg = f"⚠️ {u['name']} is {display_role(u['role'])}, login phone is required."
+        elif u:
+            conn.execute("UPDATE users SET phone=?, alert_phone=? WHERE id=? AND shop_id=?",
+                         (phone, alert_phone, uid, sid))
+            conn.commit()
+            msg = f"✅ Saved for {u['name']}."
     shop = conn.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
     settings = conn.execute("SELECT * FROM shop_settings WHERE shop_id=?", (sid,)).fetchone()
     staff = conn.execute(
@@ -2404,24 +2419,32 @@ def alerts_contacts():
             phone = safe(settings, "md_phone") or safe(shop, "phone") or ""
         if not phone and u["role"] == "manager":
             phone = safe(settings, "manager_phone") or ""
+        req = "required" if u["role"] in ["owner", "manager"] else ""
+        req_note = " (required)" if req else " (optional)"
         rows += (f"<div class='card'><b>{u['name']}</b> "
                  f"<span class='muted'>({display_role(u['role'])})</span><br>"
-                 f"<span class='muted'>Username: {u['username']}</span><br>"
-                 f"<label>Login Phone</label>"
-                 f"<input value='{phone}' placeholder='No phone yet' readonly>"
+                 f"<span class='muted'>Username: {u['username']}</span>"
+                 f"<form method='post'>"
+                 f"<input type='hidden' name='user_id' value='{u['id']}'>"
+                 f"<label>Login Phone{req_note}</label>"
+                 f"<input name='phone' value='{phone}' placeholder='e.g. 08031234567' {req}>"
+                 f"<label>Alert Phone (leave blank if same as login phone)</label>"
+                 f"<input name='alert_phone' value='{safe(u,'alert_phone') or ''}' placeholder='Same as login phone'>"
                  f"<label>Email</label>"
                  f"<input value='{safe(u,'email') or ''}' placeholder='No email yet' readonly>"
-                 f"</div>")
+                 f"<button class='green'>Save {u['name']}</button>"
+                 f"</form></div>")
     if not staff:
         rows = "<div class='card'>No staff found for this shop.</div>"
     return (STYLE + top("Alerts & Connect Contacts", shop["name"] if shop else "")
+            + (f"<div class='card'><b>{msg}</b></div>" if msg else "")
             + f"<div class='card'><b>👥 All Staff ({len(staff)})</b><br>"
-              f"<span class='muted'>Phone and email on record for alerts and Connect. "
-              f"Editing comes in the next step.</span></div>"
+              f"<span class='muted'>Confirm the phone alerts should go to. "
+              f"MD/CEO and Managers must have a phone, other staff optional.</span></div>"
             + rows
             + "<div class='card'><a href='/shop'><button class='blue'>Back to Shop</button></a></div>"
             + end())
-# ===== END A1 =====
+# ===== END A1+A2 =====
 # ===== END SHOP BACKUP =====  
 @app.route('/connect-login', methods=['POST','OPTIONS'])
 def connect_login():
