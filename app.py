@@ -2541,7 +2541,7 @@ def complete_details():
 # ===== END A5 =====
 # ===== B1: ALERT LOG =====
 def ensure_alert_log(conn):
-    conn.execute("CREATE TABLE IF NOT EXISTS alert_log(id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER, user_id INTEGER DEFAULT 0, channel TEXT DEFAULT '', recipient TEXT DEFAULT '', subject TEXT DEFAULT '', message TEXT DEFAULT '', status TEXT DEFAULT '', created_at TEXT DEFAULT '')")
+    conn.execute("CREATE TABLE IF NOT EXISTS alert_log(id INTEGER PRIMARY KEY, shop_id INTEGER, user_id INTEGER DEFAULT 0, channel TEXT DEFAULT '', recipient TEXT DEFAULT '', subject TEXT DEFAULT '', message TEXT DEFAULT '', status TEXT DEFAULT '', created_at TEXT DEFAULT '')")
     conn.commit()
 
 def log_alert(conn, shop_id, user_id, channel, recipient, subject, message, status):
