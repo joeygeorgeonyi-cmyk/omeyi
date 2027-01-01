@@ -2541,19 +2541,14 @@ def complete_details():
 # ===== END A5 =====
 # ===== B1: ALERT LOG =====
 def ensure_alert_log(conn):
-    conn.execute("""CREATE TABLE IF NOT EXISTS alert_log(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        shop_id INTEGER, user_id INTEGER DEFAULT 0,
-        channel TEXT DEFAULT '', recipient TEXT DEFAULT '',
-        subject TEXT DEFAULT '', message TEXT DEFAULT '',
-        status TEXT DEFAULT '', created_at TEXT DEFAULT '')""")
+    conn.execute("CREATE TABLE IF NOT EXISTS alert_log(id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER, user_id INTEGER DEFAULT 0, channel TEXT DEFAULT '', recipient TEXT DEFAULT '', subject TEXT DEFAULT '', message TEXT DEFAULT '', status TEXT DEFAULT '', created_at TEXT DEFAULT '')")
     conn.commit()
 
 def log_alert(conn, shop_id, user_id, channel, recipient, subject, message, status):
     try:
         ensure_alert_log(conn)
         conn.execute("INSERT INTO alert_log(shop_id,user_id,channel,recipient,subject,message,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                     (shop_id, user_id or 0, channel, recipient, subject, message, status, now_str()))
+                     (shop_id, user_id or 0, channel, recipient, subject, message, status, today_str()))
         conn.commit()
     except:
         pass
@@ -2564,21 +2559,24 @@ def alert_log_page():
         return redirect("/")
     if session.get("role") not in ["owner", "manager", "admin"]:
         return blocked_msg("Only MD/CEO and Managers can view the alert log.")
-    conn = get_db()
-    ensure_alert_log(conn)
-    sid = session.get("shop_id")
-    rows_data = conn.execute("SELECT * FROM alert_log WHERE shop_id=? ORDER BY id DESC LIMIT 100", (sid,)).fetchall()
-    rows = ""
-    for r in rows_data:
-        rows += (f"<div class='card'><b>{r['channel']}</b> to {r['recipient']} "
-                 f"<span class='muted'>({r['status']}, {r['created_at']})</span><br>"
-                 f"<b>{r['subject']}</b><br>{r['message']}</div>")
-    if not rows:
-        rows = "<div class='card'>No alerts sent yet. When alerts go out, they will be recorded here.</div>"
-    return (STYLE + top("Alert Log", "")
-            + rows
-            + "<div class='card'><a href='/alerts-contacts'><button class='blue'>Back to Alerts & Connect</button></a></div>"
-            + end())
+    try:
+        conn = get_db()
+        ensure_alert_log(conn)
+        sid = session.get("shop_id")
+        rows_data = conn.execute("SELECT * FROM alert_log WHERE shop_id=? ORDER BY id DESC LIMIT 100", (sid,)).fetchall()
+        rows = ""
+        for r in rows_data:
+            rows += (f"<div class='card'><b>{safe(r,'channel')}</b> to {safe(r,'recipient')} "
+                     f"<span class='muted'>({safe(r,'status')}, {safe(r,'created_at')})</span><br>"
+                     f"<b>{safe(r,'subject')}</b><br>{safe(r,'message')}</div>")
+        if not rows:
+            rows = "<div class='card'>No alerts sent yet. When alerts go out, they will be recorded here.</div>"
+        return (STYLE + top("Alert Log", "")
+                + rows
+                + "<div class='card'><a href='/alerts-contacts'><button class='blue'>Back to Alerts & Connect</button></a></div>"
+                + end())
+    except Exception as e:
+        return STYLE + top("Alert Log", "") + f"<div class='card'>⚠️ Alert log error: {e}</div>" + end()
 # ===== END B1 =====
 
 # ===== END SHOP BACKUP =====  
