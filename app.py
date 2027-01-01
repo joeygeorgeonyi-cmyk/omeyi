@@ -2614,13 +2614,35 @@ def connect_login():
         if check_pw(pw, safe(u,'password')):
             s=conn.execute("SELECT * FROM shops WHERE id=?",(u['shop_id'],)).fetchone()
             return (json.dumps({'ok':True,'shop_id':str(u['shop_id']),'shop_name':(s['name'] if s else ''),'md_name':u['name'],'name':u['name'],'username':u['username'],'role':u['role'],'email':safe(u,'email') or '','phone':safe(u,'phone') or ''}),200,{**cors,'Content-Type':'application/json'})
-    return (json.dumps({'ok':False}),401,{**cors,'Content-Type':'application/json'})# ===== CONNECT PROMPT (ALL ROLES) =====
+    return (json.dumps({'ok':False}),401,{**cors,'Content-Type':'application/json'})
+    # ===== CONNECT PROMPT (ALL ROLES) =====
+@app.route('/connect-open')
+def connect_open():
+    resp=redirect('https://omeyi-connect.onrender.com')
+    try:
+        conn=get_db()
+        conn.execute("CREATE TABLE IF NOT EXISTS connect_clicks(id INTEGER PRIMARY KEY, shop_id INTEGER, username TEXT, role TEXT, clicked_at TEXT)")
+        conn.execute("INSERT INTO connect_clicks(shop_id,username,role,clicked_at) VALUES(?,?,?,?)",
+                     (session.get('shop_id'),session.get('username'),session.get('actual_role') or session.get('role'),today_str()))
+        conn.commit()
+    except: pass
+    resp.set_cookie('connect_joined','1',max_age=60*60*24*365)
+    return resp
+
+@app.route('/connect-later')
+def connect_later():
+    resp=redirect('/shop')
+    resp.set_cookie('connect_later','1',max_age=60*60*24*3)
+    return resp
+
 @app.after_request
 def connect_prompt_inject(resp):
     try:
         if request.path != "/shop" or request.method != "GET":
             return resp
         if not session.get("shop_id") or session.get("role") == "superadmin":
+            return resp
+        if request.cookies.get('connect_joined') or request.cookies.get('connect_later'):
             return resp
         if resp.mimetype != "text/html":
             return resp
@@ -2633,11 +2655,12 @@ def connect_prompt_inject(resp):
         }
         msg = msgs.get(role, "Join Connect for shop messages and updates")
         card = ("<div class='card' style='border:2px solid #16a34a;background:#f0fdf4'>"
-                "<b>📲 Join Connect</b><p>" + msg + "</p>"
-                "<a href='https://omeyi-connect.onrender.com' target='_blank'><button class='green'>Open Omeyi Connect</button></a></div>")
+                "<b>📲 Join Omeyi Connect</b><p>" + msg + "</p>"
+                "<a href='/connect-open' target='_blank'><button class='green'>Open Omeyi Connect</button></a> "
+                "<a href='/connect-later'><button>Later</button></a></div>")
         html = resp.get_data(as_text=True)
         marker = "LOGOUT</button></a></div>"
-        if marker in html and "Join Connect" not in html:
+        if marker in html and "Join Omeyi Connect" not in html:
             html = html.replace(marker, marker + card, 1)
             resp.set_data(html)
     except:
