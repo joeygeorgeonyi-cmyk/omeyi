@@ -2620,9 +2620,9 @@ def connect_login():
 def connect_open():
     resp=redirect('https://omeyi-connect.onrender.com')
     try:
-        conn=get_db()
-        conn.execute("CREATE TABLE IF NOT EXISTS connect_clicks(id INTEGER PRIMARY KEY, shop_id INTEGER, username TEXT, role TEXT, clicked_at TEXT)")
-        conn.execute("INSERT INTO connect_clicks(shop_id,username,role,clicked_at) VALUES(?,?,?,?)",
+        conn=get_db(); cur=conn.cursor()
+        cur.execute("CREATE TABLE IF NOT EXISTS connect_clicks(id SERIAL PRIMARY KEY, shop_id INTEGER, username TEXT, role TEXT, clicked_at TEXT)")
+        cur.execute("INSERT INTO connect_clicks(shop_id,username,role,clicked_at) VALUES(%s,%s,%s,%s)",
                      (session.get('shop_id'),session.get('username'),session.get('actual_role') or session.get('role'),today_str()))
         conn.commit()
     except: pass
@@ -2672,16 +2672,18 @@ def connect_prompt_inject(resp):
 def connect_stats():
     if session.get('role') != 'superadmin':
         return redirect('/login')
-    conn=get_db()
-    conn.execute("CREATE TABLE IF NOT EXISTS connect_clicks(id INTEGER PRIMARY KEY, shop_id INTEGER, username TEXT, role TEXT, clicked_at TEXT)")
-    cur=conn.execute("SELECT shop_id, role, COUNT(*) AS clicks, MAX(clicked_at) AS last_click FROM connect_clicks GROUP BY shop_id, role ORDER BY clicks DESC")
-    cols=[d[0] for d in cur.description]
-    rows=[dict(zip(cols,r)) if not isinstance(r,dict) else r for r in cur.fetchall()]
-    total=sum(r['clicks'] for r in rows)
+    conn=get_db(); cur=conn.cursor()
+    cur.execute("CREATE TABLE IF NOT EXISTS connect_clicks(id SERIAL PRIMARY KEY, shop_id INTEGER, username TEXT, role TEXT, clicked_at TEXT)")
+    conn.commit()
+    cur.execute("SELECT shop_id, role, COUNT(*) AS clicks, MAX(clicked_at) AS last_click FROM connect_clicks GROUP BY shop_id, role ORDER BY clicks DESC")
+    rows=cur.fetchall()
+    def val(r,k,i):
+        return r[k] if isinstance(r,dict) else r[i]
+    total=sum(val(r,'clicks',2) for r in rows)
     html="<h2>📲 Connect Clicks: "+str(total)+" total</h2>"
     html+="<table border='1' cellpadding='8'><tr><th>Shop ID</th><th>Role</th><th>Clicks</th><th>Last Click</th></tr>"
     for r in rows:
-        html+="<tr><td>"+str(r['shop_id'])+"</td><td>"+str(r['role'])+"</td><td>"+str(r['clicks'])+"</td><td>"+str(r['last_click'])+"</td></tr>"
+        html+="<tr><td>"+str(val(r,'shop_id',0))+"</td><td>"+str(val(r,'role',1))+"</td><td>"+str(val(r,'clicks',2))+"</td><td>"+str(val(r,'last_click',3))+"</td></tr>"
     html+="</table><p><a href='/superadmin'>Back</a></p>"
     return html
 # ===== END CONNECT CLICKS REPORT =====
