@@ -2601,7 +2601,7 @@ def connect_login():
             r=conn.execute("SELECT shop_id FROM shop_settings WHERE md_phone=?",(v,)).fetchone()
             if r: s=conn.execute("SELECT * FROM shops WHERE id=?",(r['shop_id'],)).fetchone()
         if s and check_pw(pw, safe(s,'admin_pass')):
-            return (json.dumps({'ok':True,'shop_id':str(s['id']),'shop_name':s['name'],'md_name':s['admin_user'],'name':s['admin_user'],'username':s['admin_user'],'role':'owner'}),200,{**cors,'Content-Type':'application/json'})
+            return (json.dumps({'ok':True,'shop_id':str(s['id']),'shop_name':s['name'],'shop_type':safe(s,'shop_type') or '','md_name':s['admin_user'],'name':s['admin_user'],'username':s['admin_user'],'role':'owner'}),200,{**cors,'Content-Type':'application/json'})
     # 2) Staff (Manager/Admin/Salesperson) by Shop username or phone
     rows=[]
     try: rows=conn.execute("SELECT * FROM users WHERE username=?",(ident,)).fetchall()
@@ -2613,7 +2613,7 @@ def connect_login():
     for u in rows:
         if check_pw(pw, safe(u,'password')):
             s=conn.execute("SELECT * FROM shops WHERE id=?",(u['shop_id'],)).fetchone()
-            return (json.dumps({'ok':True,'shop_id':str(u['shop_id']),'shop_name':(s['name'] if s else ''),'md_name':u['name'],'name':u['name'],'username':u['username'],'role':u['role'],'email':safe(u,'email') or '','phone':safe(u,'phone') or ''}),200,{**cors,'Content-Type':'application/json'})
+            return (json.dumps({'ok':True,'shop_id':str(u['shop_id']),'shop_name':(s['name'] if s else ''),'shop_type':(safe(s,'shop_type') if s else '') or '','md_name':u['name'],'name':u['name'],'username':u['username'],'role':u['role'],'email':safe(u,'email') or '','phone':safe(u,'phone') or ''}),200,{**cors,'Content-Type':'application/json'})
     return (json.dumps({'ok':False}),401,{**cors,'Content-Type':'application/json'})
     # ===== CONNECT PROMPT (ALL ROLES) =====
 @app.route('/connect-open')
