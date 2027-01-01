@@ -2687,6 +2687,30 @@ def connect_stats():
     html+="</table><p><a href='/superadmin'>Back</a></p>"
     return html
 # ===== END CONNECT CLICKS REPORT =====
+# ===== CONNECT STATS BUTTON (SUPERADMIN) =====
+@app.after_request
+def connect_stats_button(resp):
+    try:
+        if request.path != "/superadmin" or request.method != "GET":
+            return resp
+        if session.get("role") != "superadmin":
+            return resp
+        if resp.mimetype != "text/html":
+            return resp
+        html = resp.get_data(as_text=True)
+        if "Connect Stats" in html:
+            return resp
+        btn = ("<div style='text-align:center;margin:16px'>"
+               "<a href='/connect-stats'><button class='green'>📲 Connect Stats</button></a></div>")
+        if "</body>" in html:
+            html = html.replace("</body>", btn + "</body>", 1)
+        else:
+            html = html + btn
+        resp.set_data(html)
+    except:
+        pass
+    return resp
+# ===== END CONNECT STATS BUTTON =====
 
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
