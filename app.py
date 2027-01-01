@@ -2457,6 +2457,88 @@ def alerts_contacts():
             + "<div class='card'><a href='/shop'><button class='blue'>Back to Shop</button></a></div>"
             + end())
 # ===== END A1-A4 =====
+# ===== A5: STAFF PROMPT ON LOGIN =====
+@app.before_request
+def prompt_missing_details():
+    if request.path != "/shop" or request.method != "GET":
+        return None
+    if not session.get("shop_id") or session.get("role") == "superadmin":
+        return None
+    if session.get("details_prompted"):
+        return None
+    try:
+        conn = get_db()
+        u = conn.execute("SELECT * FROM users WHERE username=? AND shop_id=?",
+                         (session.get("username"), session.get("shop_id"))).fetchone()
+        if u and (not (safe(u, "phone") or "").strip() or not (safe(u, "email") or "").strip()):
+            session["details_prompted"] = 1
+            return redirect("/complete-details")
+    except:
+        pass
+    return None
+
+@app.route("/complete-details", methods=["GET", "POST"])
+def complete_details():
+    if not session.get("shop_id"):
+        return redirect("/")
+    conn = get_db()
+    for col in ["phone TEXT DEFAULT ''", "alert_phone TEXT DEFAULT ''",
+                "email TEXT DEFAULT ''", "whatsapp_ok INTEGER DEFAULT 0",
+                "whatsapp_date TEXT DEFAULT ''"]:
+        try:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
+            conn.commit()
+        except:
+            pass
+    u = conn.execute("SELECT * FROM users WHERE username=? AND shop_id=?",
+                     (session.get("username"), session.get("shop_id"))).fetchone()
+    if not u:
+        return redirect("/shop")
+    msg = ""
+    if request.method == "POST":
+        phone = request.form.get("phone", "").strip()
+        alert_phone = request.form.get("alert_phone", "").strip()
+        email = request.form.get("email", "").strip()
+        wa_ok = 1 if request.form.get("whatsapp_ok") else 0
+        if u["role"] in ["owner", "manager"] and not phone:
+            msg = "⚠️ Your role requires a login phone."
+        elif u["role"] in ["owner", "manager"] and not email:
+            msg = "⚠️ Your role requires an email."
+        else:
+            wa_date = safe(u, "whatsapp_date") or ""
+            if wa_ok and not wa_date:
+                wa_date = today_str()
+            if not wa_ok:
+                wa_date = ""
+            conn.execute("UPDATE users SET phone=?, alert_phone=?, email=?, whatsapp_ok=?, whatsapp_date=? WHERE id=?",
+                         (phone, alert_phone, email, wa_ok, wa_date, u["id"]))
+            conn.commit()
+            return redirect("/shop")
+    req = "required" if u["role"] in ["owner", "manager"] else ""
+    req_note = " (required)" if req else " (optional)"
+    wa_checked = "checked" if safe(u, "whatsapp_ok") else ""
+    return (STYLE + top("Complete Your Details", session.get("name") or "")
+            + (f"<div class='card'><b>{msg}</b></div>" if msg else "")
+            + f"<div class='card'><b>👋 {u['name']}</b> "
+              f"<span class='muted'>({display_role(u['role'])})</span><br>"
+              f"<span class='muted'>Please complete your contact details so alerts can reach you. "
+              f"Only your own details are shown here.</span>"
+              f"<form method='post'>"
+              f"<label>Login Phone{req_note}</label>"
+              f"<input name='phone' value='{safe(u,'phone') or ''}' placeholder='e.g. 08031234567' {req}>"
+              f"<label>Alert Phone (leave blank if same as login phone)</label>"
+              f"<input name='alert_phone' value='{safe(u,'alert_phone') or ''}' placeholder='Same as login phone'>"
+              f"<label>Email{req_note}</label>"
+              f"<input name='email' type='email' value='{safe(u,'email') or ''}' placeholder='e.g. name@gmail.com' {req}>"
+              f"<label style='display:block;margin:10px 0'>"
+              f"<input type='checkbox' name='whatsapp_ok' value='1' {wa_checked} style='width:auto'> "
+              f"Permission to send WhatsApp messages</label>"
+              f"<button class='green'>Save My Details</button>"
+              f"</form><br>"
+              f"<a href='/shop'><button class='blue'>Skip For Now</button></a></div>"
+            + end())
+# ===== END A5 =====
+
 # ===== END SHOP BACKUP =====  
 @app.route('/connect-login', methods=['POST','OPTIONS'])
 def connect_login():
