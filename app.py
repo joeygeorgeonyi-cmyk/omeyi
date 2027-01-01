@@ -2375,9 +2375,7 @@ def shop_restore_backup():
         except Exception as e:
             return f"Restore failed: {e}"
     return "<div style='font-family:system-ui;padding:20px'><h2>📤 Restore Shop Backup</h2><p>Choose the shop_backup_...json file you downloaded from your Backup link.</p><form method='post' enctype='multipart/form-data'><input type='file' name='backup_file' accept='.json' required><br><br><button style='background:#dc2626;color:#fff;padding:12px 20px;border:0;border-radius:8px;font-weight:700'>Restore Backup</button></form></div>"
-# ===== A1: ALERTS & CONNECT CONTACTS =====
-@app.route("/alerts-contacts")
-# ===== A1+A2: ALERTS & CONNECT CONTACTS =====
+# ===== A1+A2+A3: ALERTS & CONNECT CONTACTS =====
 @app.route("/alerts-contacts", methods=["GET", "POST"])
 def alerts_contacts():
     if not session.get("shop_id"):
@@ -2399,12 +2397,15 @@ def alerts_contacts():
         uid = request.form.get("user_id")
         phone = request.form.get("phone", "").strip()
         alert_phone = request.form.get("alert_phone", "").strip()
+        email = request.form.get("email", "").strip()
         u = conn.execute("SELECT * FROM users WHERE id=? AND shop_id=?", (uid, sid)).fetchone()
         if u and u["role"] in ["owner", "manager"] and not phone:
             msg = f"⚠️ {u['name']} is {display_role(u['role'])}, login phone is required."
+        elif u and u["role"] in ["owner", "manager"] and not email:
+            msg = f"⚠️ {u['name']} is {display_role(u['role'])}, email is required."
         elif u:
-            conn.execute("UPDATE users SET phone=?, alert_phone=? WHERE id=? AND shop_id=?",
-                         (phone, alert_phone, uid, sid))
+            conn.execute("UPDATE users SET phone=?, alert_phone=?, email=? WHERE id=? AND shop_id=?",
+                         (phone, alert_phone, email, uid, sid))
             conn.commit()
             msg = f"✅ Saved for {u['name']}."
     shop = conn.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
@@ -2430,8 +2431,8 @@ def alerts_contacts():
                  f"<input name='phone' value='{phone}' placeholder='e.g. 08031234567' {req}>"
                  f"<label>Alert Phone (leave blank if same as login phone)</label>"
                  f"<input name='alert_phone' value='{safe(u,'alert_phone') or ''}' placeholder='Same as login phone'>"
-                 f"<label>Email</label>"
-                 f"<input value='{safe(u,'email') or ''}' placeholder='No email yet' readonly>"
+                 f"<label>Email{req_note}</label>"
+                 f"<input name='email' type='email' value='{safe(u,'email') or ''}' placeholder='e.g. name@gmail.com' {req}>"
                  f"<button class='green'>Save {u['name']}</button>"
                  f"</form></div>")
     if not staff:
@@ -2439,12 +2440,12 @@ def alerts_contacts():
     return (STYLE + top("Alerts & Connect Contacts", shop["name"] if shop else "")
             + (f"<div class='card'><b>{msg}</b></div>" if msg else "")
             + f"<div class='card'><b>👥 All Staff ({len(staff)})</b><br>"
-              f"<span class='muted'>Confirm the phone alerts should go to. "
-              f"MD/CEO and Managers must have a phone, other staff optional.</span></div>"
+              f"<span class='muted'>Confirm phone and email for alerts. "
+              f"MD/CEO and Managers must have both, other staff optional.</span></div>"
             + rows
             + "<div class='card'><a href='/shop'><button class='blue'>Back to Shop</button></a></div>"
             + end())
-# ===== END A1+A2 =====
+# ===== END A1+A2+A3 =====
 # ===== END SHOP BACKUP =====  
 @app.route('/connect-login', methods=['POST','OPTIONS'])
 def connect_login():
