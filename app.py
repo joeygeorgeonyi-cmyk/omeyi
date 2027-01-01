@@ -2539,6 +2539,47 @@ def complete_details():
               f"<a href='/shop'><button class='blue'>Skip For Now</button></a></div>"
             + end())
 # ===== END A5 =====
+# ===== B1: ALERT LOG =====
+def ensure_alert_log(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS alert_log(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        shop_id INTEGER, user_id INTEGER DEFAULT 0,
+        channel TEXT DEFAULT '', recipient TEXT DEFAULT '',
+        subject TEXT DEFAULT '', message TEXT DEFAULT '',
+        status TEXT DEFAULT '', created_at TEXT DEFAULT '')""")
+    conn.commit()
+
+def log_alert(conn, shop_id, user_id, channel, recipient, subject, message, status):
+    try:
+        ensure_alert_log(conn)
+        conn.execute("INSERT INTO alert_log(shop_id,user_id,channel,recipient,subject,message,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                     (shop_id, user_id or 0, channel, recipient, subject, message, status, now_str()))
+        conn.commit()
+    except:
+        pass
+
+@app.route("/alert-log")
+def alert_log_page():
+    if not session.get("shop_id"):
+        return redirect("/")
+    if session.get("role") not in ["owner", "manager", "admin"]:
+        return blocked_msg("Only MD/CEO and Managers can view the alert log.")
+    conn = get_db()
+    ensure_alert_log(conn)
+    sid = session.get("shop_id")
+    rows_data = conn.execute("SELECT * FROM alert_log WHERE shop_id=? ORDER BY id DESC LIMIT 100", (sid,)).fetchall()
+    rows = ""
+    for r in rows_data:
+        rows += (f"<div class='card'><b>{r['channel']}</b> to {r['recipient']} "
+                 f"<span class='muted'>({r['status']}, {r['created_at']})</span><br>"
+                 f"<b>{r['subject']}</b><br>{r['message']}</div>")
+    if not rows:
+        rows = "<div class='card'>No alerts sent yet. When alerts go out, they will be recorded here.</div>"
+    return (STYLE + top("Alert Log", "")
+            + rows
+            + "<div class='card'><a href='/alerts-contacts'><button class='blue'>Back to Alerts & Connect</button></a></div>"
+            + end())
+# ===== END B1 =====
 
 # ===== END SHOP BACKUP =====  
 @app.route('/connect-login', methods=['POST','OPTIONS'])
