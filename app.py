@@ -2599,6 +2599,37 @@ def connect_login():
         if s and check_pw(pw, safe(s,'admin_pass')):
             return (json.dumps({'ok':True,'shop_id':str(s['id']),'shop_name':s['name'],'md_name':s['admin_user']}),200,{**cors,'Content-Type':'application/json'})
     return (json.dumps({'ok':False}),401,{**cors,'Content-Type':'application/json'})
+# ===== CONNECT PROMPT (ALL ROLES) =====
+@app.after_request
+def connect_prompt_inject(resp):
+    try:
+        if request.path != "/shop" or request.method != "GET":
+            return resp
+        if not session.get("shop_id") or session.get("role") == "superadmin":
+            return resp
+        if resp.mimetype != "text/html":
+            return resp
+        role = session.get("actual_role") or session.get("role")
+        msgs = {
+            "owner": "Get shop alerts and announcements on Connect",
+            "manager": "Get daily shop updates and alerts on Connect",
+            "admin": "Stay updated with shop records and announcements",
+            "sales": "Receive shop messages and updates on Connect",
+        }
+        msg = msgs.get(role, "Join Connect for shop messages and updates")
+        card = ("<div class='card' style='border:2px solid #16a34a;background:#f0fdf4'>"
+                "<b>📲 Join Connect</b><p>" + msg + "</p>"
+                "<a href='/alerts-contacts'><button class='green'>Open Connect</button></a></div>")
+        html = resp.get_data(as_text=True)
+        marker = "LOGOUT</button></a></div>"
+        if marker in html and "Join Connect" not in html:
+            html = html.replace(marker, marker + card, 1)
+            resp.set_data(html)
+    except:
+        pass
+    return resp
+# ===== END CONNECT PROMPT =====
+
 if __name__=="__main__":
     port=int(os.environ.get("PORT",5000))
     app.run(host="0.0.0.0", port=port, debug=(os.environ.get("PORT") is None))
