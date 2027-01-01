@@ -2375,7 +2375,7 @@ def shop_restore_backup():
         except Exception as e:
             return f"Restore failed: {e}"
     return "<div style='font-family:system-ui;padding:20px'><h2>📤 Restore Shop Backup</h2><p>Choose the shop_backup_...json file you downloaded from your Backup link.</p><form method='post' enctype='multipart/form-data'><input type='file' name='backup_file' accept='.json' required><br><br><button style='background:#dc2626;color:#fff;padding:12px 20px;border:0;border-radius:8px;font-weight:700'>Restore Backup</button></form></div>"
-# ===== A1+A2+A3: ALERTS & CONNECT CONTACTS =====
+# ===== A1-A4: ALERTS & CONNECT CONTACTS =====
 @app.route("/alerts-contacts", methods=["GET", "POST"])
 def alerts_contacts():
     if not session.get("shop_id"):
@@ -2398,14 +2398,20 @@ def alerts_contacts():
         phone = request.form.get("phone", "").strip()
         alert_phone = request.form.get("alert_phone", "").strip()
         email = request.form.get("email", "").strip()
+        wa_ok = 1 if request.form.get("whatsapp_ok") else 0
         u = conn.execute("SELECT * FROM users WHERE id=? AND shop_id=?", (uid, sid)).fetchone()
         if u and u["role"] in ["owner", "manager"] and not phone:
             msg = f"⚠️ {u['name']} is {display_role(u['role'])}, login phone is required."
         elif u and u["role"] in ["owner", "manager"] and not email:
             msg = f"⚠️ {u['name']} is {display_role(u['role'])}, email is required."
         elif u:
-            conn.execute("UPDATE users SET phone=?, alert_phone=?, email=? WHERE id=? AND shop_id=?",
-                         (phone, alert_phone, email, uid, sid))
+            wa_date = safe(u, "whatsapp_date") or ""
+            if wa_ok and not wa_date:
+                wa_date = today_str()
+            if not wa_ok:
+                wa_date = ""
+            conn.execute("UPDATE users SET phone=?, alert_phone=?, email=?, whatsapp_ok=?, whatsapp_date=? WHERE id=? AND shop_id=?",
+                         (phone, alert_phone, email, wa_ok, wa_date, uid, sid))
             conn.commit()
             msg = f"✅ Saved for {u['name']}."
     shop = conn.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
@@ -2422,6 +2428,8 @@ def alerts_contacts():
             phone = safe(settings, "manager_phone") or ""
         req = "required" if u["role"] in ["owner", "manager"] else ""
         req_note = " (required)" if req else " (optional)"
+        wa_checked = "checked" if safe(u, "whatsapp_ok") else ""
+        wa_note = f" <span class='muted'>(given {safe(u,'whatsapp_date')})</span>" if safe(u, "whatsapp_ok") and safe(u, "whatsapp_date") else ""
         rows += (f"<div class='card'><b>{u['name']}</b> "
                  f"<span class='muted'>({display_role(u['role'])})</span><br>"
                  f"<span class='muted'>Username: {u['username']}</span>"
@@ -2433,6 +2441,9 @@ def alerts_contacts():
                  f"<input name='alert_phone' value='{safe(u,'alert_phone') or ''}' placeholder='Same as login phone'>"
                  f"<label>Email{req_note}</label>"
                  f"<input name='email' type='email' value='{safe(u,'email') or ''}' placeholder='e.g. name@gmail.com' {req}>"
+                 f"<label style='display:block;margin:10px 0'>"
+                 f"<input type='checkbox' name='whatsapp_ok' value='1' {wa_checked} style='width:auto'> "
+                 f"Permission to send WhatsApp messages{wa_note}</label>"
                  f"<button class='green'>Save {u['name']}</button>"
                  f"</form></div>")
     if not staff:
@@ -2445,7 +2456,7 @@ def alerts_contacts():
             + rows
             + "<div class='card'><a href='/shop'><button class='blue'>Back to Shop</button></a></div>"
             + end())
-# ===== END A1+A2+A3 =====
+# ===== END A1-A4 =====
 # ===== END SHOP BACKUP =====  
 @app.route('/connect-login', methods=['POST','OPTIONS'])
 def connect_login():
