@@ -6,9 +6,28 @@ try:
     import psycopg2, psycopg2.extras
 except: psycopg2 = None
 app = Flask(__name__)
-from shop_smart import smart_test, smart_schema, smart_profile
+from shop_smart import smart_test, smart_schema, smart_profile as _smart_profile
 app.add_url_rule("/smart-test", view_func=smart_test)
 app.add_url_rule("/smart-schema", view_func=smart_schema)
+def smart_profile():
+    try:
+        r = _smart_profile()
+    except Exception as e:
+        if getattr(e, "code", None) != 404:
+            raise
+        r = ("Not Found", 404)
+    status = r[1] if isinstance(r, tuple) and len(r) > 1 else getattr(r, "status_code", 200)
+    if status == 404:
+        return (f"<div style='font-family:system-ui;padding:20px'>"
+                f"<h2>Smart Profile</h2>"
+                f"<p>Route works. shop_smart returned 404 for this user.</p>"
+                f"<p>username: {session.get('username')}<br>"
+                f"role: {session.get('role')}<br>"
+                f"shop_id: {session.get('shop_id')}<br>"
+                f"name: {session.get('name')}</p>"
+                f"<a href='/shop'>Back to Shop</a></div>"), 200
+    return r
+app.add_url_rule("/smart-profile", view_func=smart_profile, methods=["GET", "POST"])
 app.add_url_rule("/smart-profile", view_func=smart_profile, methods=["GET", "POST"])
 @app.route('/logo.jpg')
 def logo():
