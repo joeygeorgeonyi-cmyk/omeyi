@@ -2619,7 +2619,7 @@ def connect_prompt_inject(resp):
         msg = msgs.get(role, "Join Connect for shop messages and updates")
         card = ("<div class='card' style='border:2px solid #16a34a;background:#f0fdf4'>"
                 "<b>📲 Join Connect</b><p>" + msg + "</p>"
-                "<a href='/alerts-contacts'><button class='green'>Open Connect</button></a></div>")
+                "<a href='https://omeyi-connect.onrender.com' target='_blank'><button class='green'>Open Omeyi Connect</button></a></div>")
         html = resp.get_data(as_text=True)
         marker = "LOGOUT</button></a></div>"
         if marker in html and "Join Connect" not in html:
