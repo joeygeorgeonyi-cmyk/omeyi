@@ -2375,6 +2375,53 @@ def shop_restore_backup():
         except Exception as e:
             return f"Restore failed: {e}"
     return "<div style='font-family:system-ui;padding:20px'><h2>📤 Restore Shop Backup</h2><p>Choose the shop_backup_...json file you downloaded from your Backup link.</p><form method='post' enctype='multipart/form-data'><input type='file' name='backup_file' accept='.json' required><br><br><button style='background:#dc2626;color:#fff;padding:12px 20px;border:0;border-radius:8px;font-weight:700'>Restore Backup</button></form></div>"
+# ===== A1: ALERTS & CONNECT CONTACTS =====
+@app.route("/alerts-contacts")
+def alerts_contacts():
+    if not session.get("shop_id"):
+        return redirect("/")
+    if session.get("role") not in ["owner", "manager", "admin"]:
+        return blocked_msg("Only MD/CEO and Managers can view staff contacts.")
+    conn = get_db()
+    for col in ["phone TEXT DEFAULT ''", "alert_phone TEXT DEFAULT ''",
+                "email TEXT DEFAULT ''", "whatsapp_ok INTEGER DEFAULT 0",
+                "whatsapp_date TEXT DEFAULT ''"]:
+        try:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
+            conn.commit()
+        except:
+            pass
+    sid = session.get("shop_id")
+    shop = conn.execute("SELECT * FROM shops WHERE id=?", (sid,)).fetchone()
+    settings = conn.execute("SELECT * FROM shop_settings WHERE shop_id=?", (sid,)).fetchone()
+    staff = conn.execute(
+        "SELECT * FROM users WHERE shop_id=? ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END, name",
+        (sid,)).fetchall()
+    rows = ""
+    for u in staff:
+        phone = safe(u, "phone") or ""
+        if not phone and u["role"] == "owner":
+            phone = safe(settings, "md_phone") or safe(shop, "phone") or ""
+        if not phone and u["role"] == "manager":
+            phone = safe(settings, "manager_phone") or ""
+        rows += (f"<div class='card'><b>{u['name']}</b> "
+                 f"<span class='muted'>({display_role(u['role'])})</span><br>"
+                 f"<span class='muted'>Username: {u['username']}</span><br>"
+                 f"<label>Login Phone</label>"
+                 f"<input value='{phone}' placeholder='No phone yet' readonly>"
+                 f"<label>Email</label>"
+                 f"<input value='{safe(u,'email') or ''}' placeholder='No email yet' readonly>"
+                 f"</div>")
+    if not staff:
+        rows = "<div class='card'>No staff found for this shop.</div>"
+    return (STYLE + top("Alerts & Connect Contacts", shop["name"] if shop else "")
+            + f"<div class='card'><b>👥 All Staff ({len(staff)})</b><br>"
+              f"<span class='muted'>Phone and email on record for alerts and Connect. "
+              f"Editing comes in the next step.</span></div>"
+            + rows
+            + "<div class='card'><a href='/shop'><button class='blue'>Back to Shop</button></a></div>"
+            + end())
+# ===== END A1 =====
 # ===== END SHOP BACKUP =====  
 @app.route('/connect-login', methods=['POST','OPTIONS'])
 def connect_login():
